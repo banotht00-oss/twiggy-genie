@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.auth import router as auth_router
+from backend.routes import router as api_router
+from backend.services import ServiceError
 
 app = FastAPI()
 
@@ -14,6 +17,15 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(api_router)
+
+
+@app.exception_handler(ServiceError)
+async def service_error_handler(request: Request, exc: ServiceError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message},
+    )
 
 
 @app.get("/api/health")
