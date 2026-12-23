@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.auth import router as auth_router
+from backend.database import Base, engine
 from backend.mcp_server import current_auth_header, mcp, mcp_http_app
 from backend.routes import router as api_router
 from backend.services import ServiceError
@@ -14,6 +15,7 @@ from backend.services import ServiceError
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    Base.metadata.create_all(bind=engine)
     async with mcp.session_manager.run():
         yield
 

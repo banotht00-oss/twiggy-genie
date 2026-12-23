@@ -2,12 +2,13 @@ import json
 import time
 from collections.abc import Iterator
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.auth import get_current_user
+from backend import agent
 from backend.database import get_db
 from backend.models import User
 from backend.services import (
@@ -35,6 +36,10 @@ class AddCartItemRequest(BaseModel):
 class PlaceOrderRequest(BaseModel):
     confirmation_id: str
     confirm_high_value: bool = False
+
+
+class ChatRequest(BaseModel):
+    message: str
 
 
 def _get_stream_user(
@@ -165,6 +170,33 @@ def cancel(
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     return cancel_order(db, user, order_id)
+
+
+@router.post("/chat")
+def chat(
+    payload: ChatRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    if not payload.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be blank")
+    return agent.run_genie_chat(db, user, payload.message)
+
+
+@router.get("/chat/history")
+def chat_history(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    return agent.get_chat_history(db, user)
+
+
+@router.delete("/chat/history")
+def delete_chat_history(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    return agent.clear_chat_history(db, user)
 
 
 @router.get("/orders/{order_id}/stream")

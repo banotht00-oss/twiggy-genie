@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from backend.database import SessionLocal
 from backend.guardrails import sanitize_restaurant_text
-from backend.main import app
 from backend.models import Dish, Restaurant
 
 PROTOCOL_VERSION = "2025-03-26"
@@ -21,12 +20,6 @@ TOOL_NAMES = {
     "track_order",
     "cancel_order",
 }
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def _headers(token: str) -> dict[str, str]:
