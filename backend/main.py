@@ -1,9 +1,11 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.auth import router as auth_router
@@ -11,6 +13,8 @@ from backend.database import Base, engine
 from backend.mcp_server import current_auth_header, mcp, mcp_http_app
 from backend.routes import router as api_router
 from backend.services import ServiceError
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 
 @asynccontextmanager
@@ -70,3 +74,28 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+if FRONTEND_DIST.is_dir():
+    frontend_root = FRONTEND_DIST.resolve()
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_frontend(full_path: str) -> FileResponse:
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path == "mcp" or full_path.startswith("mcp/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        requested_file = (FRONTEND_DIST / full_path).resolve()
+        try:
+            requested_file.relative_to(frontend_root)
+        except ValueError:
+            pass
+        else:
+            if requested_file.is_file():
+                return FileResponse(requested_file)
+
+        return FileResponse(FRONTEND_DIST / "index.html")
