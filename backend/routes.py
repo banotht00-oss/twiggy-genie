@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 import time
 from collections.abc import Iterator
@@ -10,7 +12,7 @@ from sqlalchemy.orm import Session
 from backend.auth import get_current_user
 from backend import agent
 from backend.database import get_db
-from backend.models import User
+from backend.models import Order, User
 from backend.services import (
     add_to_cart,
     cancel_order,
@@ -40,6 +42,19 @@ class PlaceOrderRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str
+
+
+class VoiceChatRequest(BaseModel):
+    audio_base64: str
+    mime_type: str
+
+
+class OrderStatusSpeechRequest(BaseModel):
+    chat_sample: list[str] | None = None
+    preferred_lang: str | None = None
+
+
+MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 
 
 def _get_stream_user(
@@ -163,6 +178,38 @@ def order_status(
     return track_order(db, user, order_id)
 
 
+@router.post("/orders/{order_id}/status-speech")
+def order_status_speech(
+    order_id: str,
+    payload: OrderStatusSpeechRequest | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    order_record = db.get(Order, order_id)
+    if order_record is None or order_record.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    current_order = track_order(db, user, order_id)
+    if payload is not None and payload.chat_sample is not None:
+        chat_sample = payload.chat_sample[-3:]
+    else:
+        chat_sample = [
+            message["content"]
+            for message in agent.get_chat_history(db, user)
+            if message["role"] == "user"
+        ][-3:]
+    speech = agent.generate_order_status_speech(
+        str(current_order["status"]),
+        chat_sample,
+        payload.preferred_lang if payload is not None else None,
+    )
+    return {
+        "order_id": order_id,
+        "status": str(current_order["status"]),
+        **speech,
+    }
+
+
 @router.post("/orders/{order_id}/cancel")
 def cancel(
     order_id: str,
@@ -181,6 +228,47 @@ def chat(
     if not payload.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be blank")
     return agent.run_genie_chat(db, user, payload.message)
+
+
+@router.post("/chat/voice")
+def voice_chat(
+    payload: VoiceChatRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    max_encoded_length = 4 * ((MAX_VOICE_AUDIO_BYTES + 2) // 3)
+    if len(payload.audio_base64) > max_encoded_length:
+        raise HTTPException(status_code=413, detail="Audio payload exceeds 10 MB.")
+    try:
+        audio_bytes = base64.b64decode(payload.audio_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid base64 audio.") from exc
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Audio cannot be empty.")
+    if len(audio_bytes) > MAX_VOICE_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio payload exceeds 10 MB.")
+
+    transcription = agent.transcribe_multilingual_audio(
+        audio_bytes,
+        payload.mime_type,
+    )
+    transcript = transcription["transcript"]
+    if not transcript.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Could not hear speech clearly. Please try again.",
+        )
+    result = agent.run_genie_chat(
+        db,
+        user,
+        transcript,
+        speech_lang=transcription.get("speech_lang"),
+        language_name=transcription.get("language_name"),
+    )
+    return {
+        **result,
+        "transcript": transcript,
+    }
 
 
 @router.get("/chat/history")

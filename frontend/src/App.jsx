@@ -1,11 +1,99 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, Sparkles } from 'lucide-react'
 import { api } from './api'
 import AuthView from './components/AuthView'
 import Navbar from './components/Navbar'
 import ChatPanel from './components/ChatPanel'
 import CartPanel from './components/CartPanel'
+import { normalizeSpeechLanguage, scriptLanguage } from './speech'
 import './App.css'
+
+const ORDER_LANG_CONTEXT_KEY = 'twiggy_order_lang_context'
+const LATEST_VOICE_LANGUAGE_KEY = 'twiggy_latest_voice_language'
+
+function readOrderLangContext() {
+  if (typeof window === 'undefined') return {}
+  try {
+    const stored = window.localStorage.getItem(ORDER_LANG_CONTEXT_KEY)
+    const parsed = stored ? JSON.parse(stored) : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function recentUserMessages(messages) {
+  return messages
+    .filter((message) => message.role === 'user' && typeof message.content === 'string')
+    .slice(-3)
+    .map((message) => message.content)
+}
+
+function restoreLatestVoiceLanguage(messages) {
+  if (typeof window === 'undefined') return messages
+  try {
+    const stored = window.localStorage.getItem(LATEST_VOICE_LANGUAGE_KEY)
+    if (!stored) return messages
+    const hint = JSON.parse(stored)
+    const speechLang = normalizeSpeechLanguage(hint?.speech_lang)
+    if (typeof hint?.transcript !== 'string' || !speechLang) return messages
+    let matchingIndex = -1
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'user' && messages[index].content === hint.transcript) {
+        matchingIndex = index
+        break
+      }
+    }
+    if (matchingIndex < 0) return messages
+    return messages.map((message, index) => (
+      index === matchingIndex ? { ...message, speech_lang: speechLang } : message
+    ))
+  } catch {
+    return messages
+  }
+}
+
+function activeLanguageFromMessages(messages) {
+  let latestUserMessage = null
+  let latestUserIndex = -1
+  let latestGenieMessage = null
+  let latestGenieIndex = -1
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!latestUserMessage && message.role === 'user') {
+      latestUserMessage = message
+      latestUserIndex = index
+    }
+    if (!latestGenieMessage && message.role === 'assistant') {
+      latestGenieMessage = message
+      latestGenieIndex = index
+    }
+    if (latestUserMessage && latestGenieMessage) break
+  }
+
+  const userScript = typeof latestUserMessage?.content === 'string'
+    ? scriptLanguage(latestUserMessage.content)
+    : null
+  const genieReplyMatchesLatestTurn = latestUserIndex < 0 || latestGenieIndex > latestUserIndex
+  const genieScript = genieReplyMatchesLatestTurn && typeof latestGenieMessage?.content === 'string'
+    ? scriptLanguage(latestGenieMessage.content)
+    : null
+
+  const reportedMessage = latestUserMessage
+    || (genieReplyMatchesLatestTurn ? latestGenieMessage : null)
+  const normalizedReportedLanguage = normalizeSpeechLanguage(
+    reportedMessage?.speech_lang || reportedMessage?.speechLang,
+  )
+  const detectedScriptLanguage = userScript || genieScript
+  if (detectedScriptLanguage) {
+    if (detectedScriptLanguage === 'hi-IN' && normalizedReportedLanguage === 'mr-IN') {
+      return 'mr-IN'
+    }
+    return detectedScriptLanguage
+  }
+
+  return normalizedReportedLanguage || 'en-IN'
+}
 
 const emptyCart = {
   restaurant: null,
@@ -30,14 +118,46 @@ function App() {
   const [toast, setToast] = useState(null)
   const [toastId, setToastId] = useState(0)
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
+  const [orderLangContext, setOrderLangContext] = useState(readOrderLangContext)
+  const orderLangContextRef = useRef(orderLangContext)
+  const ordersRef = useRef([])
+  const ordersLoadedRef = useRef(false)
+  const activeChatLang = activeLanguageFromMessages(messages)
 
   const notify = useCallback((message, type = 'success') => {
     setToast({ message, type })
     setToastId((current) => current + 1)
   }, [])
 
-  const refreshOrders = useCallback(async () => {
+  const rememberOrderContext = useCallback((orderId, context) => {
+    if (!orderId || !context) return
+    const savedContext = {
+      chat_sample: Array.isArray(context.chat_sample) ? context.chat_sample.slice(-3) : [],
+      preferred_lang: normalizeSpeechLanguage(context.preferred_lang),
+    }
+    const nextContexts = {
+      ...orderLangContextRef.current,
+      [orderId]: savedContext,
+    }
+    orderLangContextRef.current = nextContexts
+    setOrderLangContext(nextContexts)
+    try {
+      window.localStorage.setItem(ORDER_LANG_CONTEXT_KEY, JSON.stringify(nextContexts))
+    } catch (error) {
+      notify(`Could not save order language context: ${error.message}`, 'error')
+    }
+  }, [notify])
+
+  const refreshOrders = useCallback(async (context = null) => {
     const orderList = await api.getOrders()
+    if (context && ordersLoadedRef.current) {
+      const knownOrderIds = new Set(ordersRef.current.map((order) => order.id))
+      orderList.forEach((order) => {
+        if (!knownOrderIds.has(order.id)) rememberOrderContext(order.id, context)
+      })
+    }
+    ordersRef.current = orderList
+    ordersLoadedRef.current = true
     const restaurantIds = [...new Set(orderList.map((order) => order.restaurant_id))]
     const lookups = await Promise.allSettled(
       restaurantIds.map((restaurantId) => api.getRestaurantMenu(restaurantId)),
@@ -57,7 +177,24 @@ function App() {
       notify('Some restaurant names could not be loaded. Their IDs are shown instead.', 'error')
     }
     return orderList
-  }, [notify])
+  }, [notify, rememberOrderContext])
+
+  const rememberOrdersFromChat = useCallback((toolCalls, context) => {
+    toolCalls?.forEach((call) => {
+      if (call.name === 'place_order' && call.ok && call.result?.id) {
+        rememberOrderContext(call.result.id, context)
+      }
+    })
+  }, [rememberOrderContext])
+
+  const handleOrderPlaced = useCallback((order) => {
+    rememberOrderContext(order.id, {
+      chat_sample: recentUserMessages(messages),
+      preferred_lang: activeChatLang,
+    })
+  }, [activeChatLang, messages, rememberOrderContext])
+
+  const recentMessages = recentUserMessages(messages)
 
   useEffect(() => {
     if (!toast) return undefined
@@ -99,7 +236,7 @@ function App() {
       notify(`Could not load orders: ${results[1].reason.message}`, 'error')
     }
     if (results[2].status === 'fulfilled') {
-      setMessages(results[2].value)
+      setMessages(restoreLatestVoiceLanguage(results[2].value))
     } else {
       notify(`Could not load chat history: ${results[2].reason.message}`, 'error')
     }
@@ -133,6 +270,28 @@ function App() {
     return () => { active = false }
   }, [loadWorkspace])
 
+  const hasActiveOrders = orders.some(
+    (order) => !['DELIVERED', 'CANCELLED'].includes(order.status),
+  )
+
+  useEffect(() => {
+    if (!profile || !hasActiveOrders) return undefined
+    let active = true
+    const timer = window.setInterval(() => {
+      api.getOrders().then((orderList) => {
+        if (!active) return
+        ordersRef.current = orderList
+        setOrders(orderList)
+      }).catch((error) => {
+        if (active) notify(`Could not refresh order status: ${error.message}`, 'error')
+      })
+    }, 5000)
+    return () => {
+      active = false
+      if (timer !== null) window.clearInterval(timer)
+    }
+  }, [hasActiveOrders, notify, profile])
+
   async function authenticate(mode, payload) {
     setAuthBusy(true)
     setAuthError('')
@@ -141,10 +300,13 @@ function App() {
         ? await api.signup(payload)
         : await api.login(payload)
       window.localStorage.setItem('twiggy_token', result.token)
+      window.localStorage.removeItem(LATEST_VOICE_LANGUAGE_KEY)
       setProfile(result.user)
       setMessages([])
       setCart(emptyCart)
       setOrders([])
+      ordersRef.current = []
+      ordersLoadedRef.current = false
       setRestaurantNames({})
       await loadWorkspace()
       notify(`Welcome ${result.user.name}! Genie is ready when you are.`)
@@ -157,10 +319,13 @@ function App() {
 
   function signOut() {
     window.localStorage.removeItem('twiggy_token')
+    window.localStorage.removeItem(LATEST_VOICE_LANGUAGE_KEY)
     setProfile(null)
     setMessages([])
     setCart(emptyCart)
     setOrders([])
+    ordersRef.current = []
+    ordersLoadedRef.current = false
     setRestaurantNames({})
     setCartDrawerOpen(false)
     setToast(null)
@@ -189,6 +354,10 @@ function App() {
       created_at: new Date().toISOString(),
     }
     setMessages((current) => [...current, localMessage])
+    const orderContext = {
+      chat_sample: recentUserMessages([...messages, localMessage]),
+      preferred_lang: activeChatLang,
+    }
     setTyping(true)
     try {
       const result = await api.chat(message)
@@ -199,12 +368,68 @@ function App() {
           role: 'assistant',
           content: result.reply,
           tool_calls: result.tool_calls || [],
+          speech_lang: result.speech_lang,
           created_at: new Date().toISOString(),
         },
       ])
       setCart(result.cart)
+      rememberOrdersFromChat(result.tool_calls, orderContext)
       try {
-        await refreshOrders()
+        await refreshOrders(orderContext)
+      } catch (error) {
+        notify(`Chat worked, but order history could not refresh: ${error.message}`, 'error')
+      }
+    } catch (error) {
+      notify(error.message, 'error')
+    } finally {
+      setTyping(false)
+    }
+  }
+
+  async function sendVoiceMessage(audioBase64, mimeType) {
+    setTyping(true)
+    try {
+      const result = await api.sendVoiceMessage(audioBase64, mimeType)
+      const createdAt = new Date().toISOString()
+      const userMessage = {
+        id: `local-user-${Date.now()}`,
+        role: 'user',
+        content: result.transcript,
+        is_voice: true,
+        speech_lang: result.speech_lang,
+        created_at: createdAt,
+      }
+      const orderContext = {
+        chat_sample: recentUserMessages([...messages, userMessage]),
+        preferred_lang: result.speech_lang,
+      }
+      try {
+        window.localStorage.setItem(
+          LATEST_VOICE_LANGUAGE_KEY,
+          JSON.stringify({
+            transcript: result.transcript,
+            speech_lang: result.speech_lang,
+          }),
+        )
+      } catch (error) {
+        notify(`Could not save your recent voice language: ${error.message}`, 'error')
+      }
+      setMessages((current) => [
+        ...current,
+        userMessage,
+        {
+          id: `local-genie-${Date.now()}`,
+          role: 'assistant',
+          content: result.reply,
+          tool_calls: result.tool_calls || [],
+          speech_lang: result.speech_lang,
+          created_at: new Date().toISOString(),
+        },
+      ])
+      setCart(result.cart)
+      rememberOrdersFromChat(result.tool_calls, orderContext)
+      try {
+        await refreshOrders(orderContext)
       } catch (error) {
         notify(`Chat worked, but order history could not refresh: ${error.message}`, 'error')
       }
@@ -236,6 +461,7 @@ function App() {
             profile={profile}
             messages={messages}
             onSend={sendMessage}
+            onSendVoice={sendVoiceMessage}
             isTyping={typing}
             onOpenCart={() => setCartDrawerOpen(true)}
             cartCount={cart.items.reduce((total, item) => total + item.quantity, 0)}
@@ -245,9 +471,13 @@ function App() {
           cart={cart}
           dishTypes={dishTypes}
           orders={orders}
+          activeChatLang={activeChatLang}
+          orderLangContext={orderLangContext}
+          recentUserMessages={recentMessages}
           onCartChange={setCart}
           restaurantNames={restaurantNames}
           onOrdersRefresh={refreshOrders}
+          onOrderPlaced={handleOrderPlaced}
           onError={(message) => notify(message, 'error')}
           drawerOpen={cartDrawerOpen}
           onDrawerOpenChange={setCartDrawerOpen}

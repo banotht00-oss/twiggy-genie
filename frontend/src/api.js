@@ -42,9 +42,29 @@ function jsonRequest(method, body) {
 export const api = {
   signup: (payload) => request('/auth/signup', jsonRequest('POST', payload)),
   login: (payload) => request('/auth/login', jsonRequest('POST', payload)),
+  voiceFillAuthField: (audioBase64, mimeType, fieldName, allowedOptions) =>
+    request('/auth/voice-fill', jsonRequest('POST', {
+      audio_base64: audioBase64,
+      mime_type: mimeType,
+      field_name: fieldName,
+      allowed_options: allowedOptions,
+    })),
+  requestPasswordReset: (identifier, channel) =>
+    request('/auth/forgot-password', jsonRequest('POST', { identifier, channel })),
+  confirmPasswordReset: (identifier, code, newPassword) =>
+    request('/auth/reset-password', jsonRequest('POST', {
+      identifier,
+      code,
+      new_password: newPassword,
+    })),
   getCurrentUser: () => request('/auth/me'),
   updateProfile: (payload) => request('/auth/profile', jsonRequest('PUT', payload)),
   chat: (message) => request('/chat', jsonRequest('POST', { message })),
+  sendVoiceMessage: (audioBase64, mimeType) =>
+    request('/chat/voice', jsonRequest('POST', {
+      audio_base64: audioBase64,
+      mime_type: mimeType,
+    })),
   getChatHistory: () => request('/chat/history'),
   getCart: () => request('/cart'),
   getRestaurantMenu: (restaurantId) =>
@@ -56,4 +76,9 @@ export const api = {
   placeOrder: (confirmation_id, confirm_high_value = false) =>
     request('/orders', jsonRequest('POST', { confirmation_id, confirm_high_value })),
   getOrders: () => request('/orders'),
+  fetchOrderStatusSpeech: (orderId, chatSample, preferredLang) =>
+    request(`/orders/${encodeURIComponent(orderId)}/status-speech`, jsonRequest('POST', {
+      chat_sample: chatSample,
+      preferred_lang: preferredLang,
+    })),
 }

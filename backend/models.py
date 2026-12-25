@@ -41,12 +41,34 @@ class User(Base):
     diet: Mapped[str] = mapped_column(String(20))
     allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
     budget: Mapped[int] = mapped_column(Integer, default=500)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    __table_args__ = (
+        Index("ix_users_phone", "phone", unique=True),
+        CheckConstraint(
+            "diet IN ('veg', 'jain', 'eggetarian', 'nonveg')",
+            name="ck_users_diet",
+        ),
+    )
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    channel: Mapped[str] = mapped_column(String(5))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
     __table_args__ = (
         CheckConstraint(
-            "diet IN ('veg', 'jain', 'eggetarian', 'nonveg')",
-            name="ck_users_diet",
+            "channel IN ('email', 'sms')",
+            name="ck_password_reset_tokens_channel",
         ),
     )
 

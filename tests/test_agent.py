@@ -8,7 +8,7 @@ from sqlalchemy import select
 from backend import config
 from backend.database import SessionLocal
 from backend.models import Dish, Restaurant
-from backend.agent import MAX_TOOL_STEPS
+from backend.agent import MAX_TOOL_STEPS, resolve_turn_language
 
 
 def _eval_token(
@@ -58,7 +58,9 @@ class _FakeModels:
         self.calls: list[dict[str, Any]] = []
 
     def generate_content(self, **kwargs: Any) -> SimpleNamespace:
-        self.calls.append(kwargs)
+        call = dict(kwargs)
+        call["contents"] = list(kwargs["contents"])
+        self.calls.append(call)
         return self.responses.pop(0)
 
 
@@ -170,6 +172,15 @@ def test_multi_step_tool_calls_return_trace_and_updated_cart(
         for call in fake_client.models.calls
         for content in call["contents"]
     )
+    turn_instruction = fake_client.models.calls[0]["config"].system_instruction
+    assert "MANDATORY TURN LANGUAGE OVERRIDE" in turn_instruction
+    assert all(
+        call["config"].system_instruction == turn_instruction
+        for call in fake_client.models.calls
+    )
+    assert fake_client.models.calls[0]["contents"][-1].parts[0].text.endswith(
+        "Find and add a vegetarian dish"
+    )
 
 
 def test_guardrail_error_is_returned_to_gemini_and_cart_stays_empty(
@@ -270,3 +281,109 @@ def test_blank_chat_message_is_rejected(client: TestClient):
     )
 
     assert response.status_code == 400
+
+
+def test_english_turn_rewrites_language_leaked_from_telugu_history(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    token = _eval_token(client)
+    _mock_gemini(monkeypatch, [_text_response("మీకు భోజనం సూచిస్తాను.")])
+
+    history_response = client.post(
+        "/api/chat",
+        headers=_headers(token),
+        json={"message": "మీకు ఏ వంటకం కావాలి?"},
+    )
+    assert history_response.status_code == 200
+    fake_client = _mock_gemini(
+        monkeypatch,
+        [
+            _text_response("మీకు ఒక రెస్టారెంట్ సూచిస్తున్నాను."),
+            _text_response("I can suggest a restaurant for you."),
+        ],
+    )
+
+    response = client.post(
+        "/api/chat",
+        headers=_headers(token),
+        json={"message": "Show me a restaurant"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "I can suggest a restaurant for you."
+    assert response.json()["speech_lang"] == "en-IN"
+    assert len(fake_client.models.calls) == 2
+    system_instruction = fake_client.models.calls[0]["config"].system_instruction
+    assert "Ignore the language of all previous conversation messages" in system_instruction
+    assert fake_client.models.calls[0]["contents"][-1].parts[0].text.endswith(
+        "Show me a restaurant"
+    )
+    saved_history = client.get(
+        "/api/chat/history",
+        headers=_headers(token),
+    ).json()
+    assert saved_history[-2]["content"] == "Show me a restaurant"
+    rewrite_instruction = fake_client.models.calls[1]["config"].system_instruction
+    assert "English (en-IN)" in rewrite_instruction
+
+
+def test_bengali_turn_rewrites_telugu_reply_after_telugu_history(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    token = _eval_token(client)
+    _mock_gemini(monkeypatch, [_text_response("మీకు భోజనం సూచిస్తాను.")])
+    history_response = client.post(
+        "/api/chat",
+        headers=_headers(token),
+        json={"message": "మీకు ఏ వంటకం కావాలి?"},
+    )
+    assert history_response.status_code == 200
+
+    fake_client = _mock_gemini(
+        monkeypatch,
+        [
+            _text_response("మీకు భోజనం సూచిస్తాను."),
+            _text_response("আপনার জন্য খাবার দেখাচ্ছি।"),
+        ],
+    )
+    response = client.post(
+        "/api/chat",
+        headers=_headers(token),
+        json={"message": "খাবার দেখাও"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["reply"] == "আপনার জন্য খাবার দেখাচ্ছি।"
+    assert response.json()["speech_lang"] == "bn-IN"
+    assert response.json()["language_name"] == "Bengali"
+    assert len(fake_client.models.calls) == 2
+    assert "Bengali (bn-IN)" in fake_client.models.calls[0][
+        "config"
+    ].system_instruction
+
+
+def test_mixed_script_turn_resolves_to_one_language(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    message = "খাবার দেখাও খাবার দেখাও খাবার দেখাও ఇది"
+    assert resolve_turn_language(message) == ("bn-IN", "Bengali")
+    assert resolve_turn_language("khabar dikhao") == (None, None)
+
+    token = _eval_token(client)
+    fake_client = _mock_gemini(
+        monkeypatch,
+        [_text_response("আপনার জন্য খাবার দেখাচ্ছি।")],
+    )
+    response = client.post(
+        "/api/chat",
+        headers=_headers(token),
+        json={"message": message},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["speech_lang"] == "bn-IN"
+    assert response.json()["language_name"] == "Bengali"
+    assert len(fake_client.models.calls) == 1

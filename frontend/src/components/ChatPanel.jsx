@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   CheckCircle2,
@@ -6,13 +6,43 @@ import {
   ChevronUp,
   CircleHelp,
   Clock3,
+  Mic,
   Plus,
   Sparkles,
+  Square,
   Utensils,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
 } from 'lucide-react'
+import { scriptLanguage, speakText } from '../speech'
 import './ChatPanel.css'
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : ''
+      resolve(dataUrl.slice(dataUrl.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(new Error('Could not read the recording. Please try again.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+function speakMessage(message, onStart, onEnd) {
+  const spokenText = message.content
+    .replace(/[*#`]/g, '')
+    .replace(/₹/g, ' rupees ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return speakText(
+    spokenText,
+    message.speech_lang || scriptLanguage(message.content) || 'en-IN',
+    { onStart, onEnd },
+  )
+}
 
 function formattedText(text) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => {
@@ -47,17 +77,75 @@ function timeLabel(value) {
     : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
-function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount }) {
+function ChatPanel({
+  profile,
+  messages,
+  onSend,
+  onSendVoice,
+  isTyping,
+  onOpenCart,
+  cartCount,
+}) {
   const [draft, setDraft] = useState('')
   const [expandedActivity, setExpandedActivity] = useState({})
+  const [recording, setRecording] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [voiceError, setVoiceError] = useState('')
+  const [autoSpeak, setAutoSpeak] = useState(false)
+  const [speakingMessageId, setSpeakingMessageId] = useState(null)
   const listRef = useRef(null)
+  const recorderRef = useRef(null)
+  const streamRef = useRef(null)
+  const recordingSessionRef = useRef(0)
+  const recordingStartRef = useRef(0)
+  const timerRef = useRef(null)
+  const previousMessageCountRef = useRef(messages.length)
   const dietLabel = profile.diet === 'nonveg' ? 'non-veg' : profile.diet
+
+  const clearRecordingTimer = useCallback(() => {
+    const timer = timerRef.current
+    if (timer !== null) {
+      window.clearInterval(timer)
+      timerRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight
     }
   }, [messages, isTyping])
+
+  useEffect(() => {
+    const newMessagesArrived = messages.length > previousMessageCountRef.current
+    previousMessageCountRef.current = messages.length
+    const latestMessage = messages[messages.length - 1]
+    if (newMessagesArrived && autoSpeak && latestMessage?.role === 'assistant') {
+      const messageId = latestMessage.id || messages.length - 1
+      window.speechSynthesis?.cancel()
+      speakMessage(
+        latestMessage,
+        () => setSpeakingMessageId(messageId),
+        () => setSpeakingMessageId(null),
+      )
+    }
+  }, [autoSpeak, messages])
+
+  useEffect(() => () => {
+    recordingSessionRef.current += 1
+    clearRecordingTimer()
+    const recorder = recorderRef.current
+    if (recorder) {
+      recorder.onstop = null
+      recorder.onerror = null
+      if (recorder.state !== 'inactive') recorder.stop()
+    }
+    const stream = streamRef.current
+    if (stream) stream.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    recorderRef.current = null
+    window.speechSynthesis?.cancel()
+  }, [clearRecordingTimer])
 
   function submit(event) {
     event.preventDefault()
@@ -71,6 +159,145 @@ function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount 
     setDraft('')
     onSend(prompt)
   }
+
+  function stopRecording() {
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+      return
+    }
+    clearRecordingTimer()
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    recorderRef.current = null
+    setRecording(false)
+  }
+
+  async function startRecording() {
+    setVoiceError('')
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError('Voice recording is not supported in this browser.')
+      return
+    }
+
+    window.speechSynthesis?.cancel()
+    setSpeakingMessageId(null)
+    const session = ++recordingSessionRef.current
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (session !== recordingSessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      streamRef.current = stream
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/ogg',
+        'audio/mp4',
+      ]
+      const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type))
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream)
+      const chunks = []
+      recorderRef.current = recorder
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data)
+      }
+      recorder.onerror = () => {
+        if (session === recordingSessionRef.current) clearRecordingTimer()
+        recorder.onstop = null
+        stream.getTracks().forEach((track) => track.stop())
+        if (streamRef.current === stream) streamRef.current = null
+        if (recorderRef.current === recorder) recorderRef.current = null
+        if (session !== recordingSessionRef.current) return
+        setRecording(false)
+        setVoiceError('Recording stopped unexpectedly. Please try again.')
+      }
+      recorder.onstop = async () => {
+        if (session === recordingSessionRef.current) clearRecordingTimer()
+        stream.getTracks().forEach((track) => track.stop())
+        const isCurrentRecorder = recorderRef.current === recorder
+        if (streamRef.current === stream) streamRef.current = null
+        if (isCurrentRecorder) recorderRef.current = null
+        if (isCurrentRecorder && session === recordingSessionRef.current) {
+          setRecording(false)
+        }
+        const blob = new Blob(chunks, { type: recorder.mimeType || mimeType })
+        if (!blob.size) {
+          if (session === recordingSessionRef.current) {
+            setVoiceError('No audio was recorded. Please try again.')
+          }
+          return
+        }
+        try {
+          const audioBase64 = await blobToBase64(blob)
+          if (session !== recordingSessionRef.current) return
+          setAutoSpeak(true)
+          await onSendVoice(audioBase64, blob.type || recorder.mimeType || 'audio/webm')
+        } catch (error) {
+          if (session === recordingSessionRef.current) {
+            setVoiceError(error.message || 'Could not send the recording. Please try again.')
+          }
+        }
+      }
+      recorder.start()
+      recordingStartRef.current = Date.now()
+      setElapsedSeconds(0)
+      setRecording(true)
+      timerRef.current = window.setInterval(() => {
+        setElapsedSeconds(Math.floor((Date.now() - recordingStartRef.current) / 1000))
+      }, 250)
+    } catch (error) {
+      if (session !== recordingSessionRef.current) return
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+      const message = error.name === 'NotAllowedError' || error.name === 'SecurityError'
+        ? 'Microphone access was denied. Allow microphone access and try again.'
+        : 'Could not start the microphone. Please try again.'
+      setVoiceError(message)
+    }
+  }
+
+  function toggleRecording() {
+    if (recording) {
+      stopRecording()
+    } else {
+      startRecording()
+    }
+  }
+
+  function toggleSpeech(message, messageId) {
+    if (!('speechSynthesis' in window)) {
+      setVoiceError('Spoken replies are not supported in this browser.')
+      return
+    }
+    if (speakingMessageId === messageId) {
+      window.speechSynthesis.cancel()
+      setSpeakingMessageId(null)
+      return
+    }
+    window.speechSynthesis.cancel()
+    setSpeakingMessageId(null)
+    speakMessage(
+      message,
+      () => setSpeakingMessageId(messageId),
+      () => setSpeakingMessageId(null),
+    )
+  }
+
+  function toggleAutoSpeak() {
+    setAutoSpeak((current) => {
+      if (current) {
+        window.speechSynthesis?.cancel()
+        setSpeakingMessageId(null)
+      }
+      return !current
+    })
+  }
+
+  const elapsedLabel = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, '0')}`
 
   const prompts = [
     { icon: '🍽️', text: `Find me a great ${dietLabel} meal` },
@@ -91,6 +318,15 @@ function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount 
         </div>
         <div className="chat-heading-actions">
           <span className="chat-encryption"><span />Diet & allergen aware</span>
+          <button
+            type="button"
+            className={`auto-speak-toggle ${autoSpeak ? 'is-enabled' : ''}`}
+            aria-pressed={autoSpeak}
+            onClick={toggleAutoSpeak}
+          >
+            {autoSpeak ? <Volume2 size={14} /> : <VolumeX size={14} />}
+            <span>Auto-speak replies</span>
+          </button>
           <button type="button" className="mobile-cart-button" onClick={onOpenCart}>
             Cart <span>{cartCount}</span>
           </button>
@@ -125,6 +361,20 @@ function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount 
             <div className="chat-message-body">
               <div className="chat-bubble">
                 <MessageContent content={message.content} />
+                {message.is_voice && <span className="voice-message-badge"><Mic size={11} /> Voice</span>}
+                {message.role !== 'user' && (
+                  <button
+                    type="button"
+                    className="message-speak-button"
+                    aria-label={speakingMessageId === (message.id || index) ? 'Stop speaking' : 'Speak reply'}
+                    title={speakingMessageId === (message.id || index) ? 'Stop speaking' : 'Speak reply'}
+                    onClick={() => toggleSpeech(message, message.id || index)}
+                  >
+                    {speakingMessageId === (message.id || index)
+                      ? <VolumeX size={14} />
+                      : <Volume2 size={14} />}
+                  </button>
+                )}
               </div>
               {message.role !== 'user' && message.tool_calls?.length > 0 && (
                 <div className="activity-wrap">
@@ -167,6 +417,14 @@ function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount 
       </div>
 
       <div className="chat-compose-area">
+        {recording && (
+          <div className="recording-status" role="status">
+            <span className="recording-indicator"><Mic size={14} /></span>
+            <span>Recording</span>
+            <time>{elapsedLabel}</time>
+            <button type="button" onClick={stopRecording}><Square size={12} /> Stop</button>
+          </div>
+        )}
         <form className="chat-compose" onSubmit={submit}>
           <button type="button" className="compose-add-button" aria-label="Start a fresh thought" onClick={() => setDraft('')}>
             {draft ? <X size={16} /> : <Plus size={17} />}
@@ -176,12 +434,23 @@ function ChatPanel({ profile, messages, onSend, isTyping, onOpenCart, cartCount 
             onChange={(event) => setDraft(event.target.value)}
             placeholder="Ask Genie for a meal, a craving, anything…"
             aria-label="Message Genie"
-            disabled={isTyping}
+            disabled={isTyping || recording}
           />
+          <button
+            type="button"
+            className={`compose-mic-button ${recording ? 'is-recording' : ''}`}
+            aria-label={recording ? 'Stop recording' : 'Start voice message'}
+            title={recording ? 'Stop recording' : 'Start voice message'}
+            onClick={toggleRecording}
+            disabled={isTyping}
+          >
+            {recording ? <Square size={15} /> : <Mic size={17} />}
+          </button>
           <button type="submit" className="compose-send-button" aria-label="Send message" disabled={!draft.trim() || isTyping}>
             <ArrowUp size={18} />
           </button>
         </form>
+        {voiceError && <p className="voice-error" role="status">{voiceError}</p>}
         <div className="compose-footer"><span><Sparkles size={12} /> Genie may occasionally get things wrong. Always check your order.</span><span><CircleHelp size={12} /> Your choices are yours</span></div>
       </div>
     </section>

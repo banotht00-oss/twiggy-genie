@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -6,22 +6,31 @@ import {
   Plus,
   ShoppingBag,
   ShieldCheck,
+  Square,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react'
 import { api } from '../api'
+import { speakText } from '../speech'
 import './CartPanel.css'
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`
 }
 
-function CartPanel({ cart, dishTypes, orders, restaurantNames, onCartChange, onOrdersRefresh, onError, drawerOpen, onDrawerOpenChange }) {
+function CartPanel({ cart, dishTypes, orders, restaurantNames, activeChatLang, orderLangContext, recentUserMessages, onCartChange, onOrdersRefresh, onOrderPlaced, onError, drawerOpen, onDrawerOpenChange }) {
   const [activeTab, setActiveTab] = useState('cart')
   const [loadingAction, setLoadingAction] = useState('')
   const [preview, setPreview] = useState(null)
   const [highValueConfirmed, setHighValueConfirmed] = useState(false)
   const [placedOrder, setPlacedOrder] = useState(null)
+  const [speakingOrderId, setSpeakingOrderId] = useState(null)
+  const [loadingSpeechOrderId, setLoadingSpeechOrderId] = useState(null)
+  const speakingOrderIdRef = useRef(null)
+  const loadingSpeechOrderIdRef = useRef(null)
+  const speechSessionRef = useRef(0)
+  const orderSpeechCacheRef = useRef(new Map())
 
   const isHighValue = Boolean(
     cart.requires_extra_confirm
@@ -35,6 +44,96 @@ function CartPanel({ cart, dishTypes, orders, restaurantNames, onCartChange, onO
     setPreview(null)
     setHighValueConfirmed(false)
   }, [cart])
+
+  const cancelOrderSpeech = useCallback(() => {
+    speechSessionRef.current += 1
+    if (typeof window !== 'undefined') window.speechSynthesis?.cancel()
+    speakingOrderIdRef.current = null
+    loadingSpeechOrderIdRef.current = null
+    setSpeakingOrderId(null)
+    setLoadingSpeechOrderId(null)
+  }, [])
+
+  useEffect(() => {
+    if (activeTab !== 'orders' && speakingOrderIdRef.current !== null) {
+      cancelOrderSpeech()
+    }
+  }, [activeTab, cancelOrderSpeech])
+
+  useEffect(() => () => {
+    speechSessionRef.current += 1
+    speakingOrderIdRef.current = null
+    loadingSpeechOrderIdRef.current = null
+    if (typeof window !== 'undefined') window.speechSynthesis?.cancel()
+  }, [])
+
+  function selectTab(tab) {
+    if (tab !== 'orders') cancelOrderSpeech()
+    setActiveTab(tab)
+  }
+
+  async function speakOrderStatus(order) {
+    if (
+      speakingOrderIdRef.current === order.id
+      || loadingSpeechOrderIdRef.current === order.id
+    ) {
+      cancelOrderSpeech()
+      return
+    }
+    if (
+      typeof window === 'undefined'
+      || !('speechSynthesis' in window)
+      || !window.speechSynthesis
+      || typeof SpeechSynthesisUtterance === 'undefined'
+    ) {
+      onError('Spoken order status is not supported in this browser.')
+      return
+    }
+
+    cancelOrderSpeech()
+    const session = speechSessionRef.current + 1
+    speechSessionRef.current = session
+    const cacheKey = `${order.id}:${order.status}`
+    let statusSpeech = orderSpeechCacheRef.current.get(cacheKey)
+    if (!statusSpeech) {
+      const savedContext = orderLangContext?.[order.id] || {}
+      loadingSpeechOrderIdRef.current = order.id
+      setLoadingSpeechOrderId(order.id)
+      try {
+        statusSpeech = await api.fetchOrderStatusSpeech(
+          order.id,
+          savedContext.chat_sample?.length ? savedContext.chat_sample : recentUserMessages,
+          savedContext.preferred_lang || activeChatLang,
+        )
+        orderSpeechCacheRef.current.set(
+          `${order.id}:${statusSpeech.status}`,
+          statusSpeech,
+        )
+      } catch (error) {
+        if (speechSessionRef.current === session) onError(error.message)
+      } finally {
+        if (speechSessionRef.current === session) {
+          loadingSpeechOrderIdRef.current = null
+          setLoadingSpeechOrderId(null)
+        }
+      }
+      if (!statusSpeech || speechSessionRef.current !== session) return
+    }
+
+    speakingOrderIdRef.current = order.id
+    setSpeakingOrderId(order.id)
+    const spoken = speakText(statusSpeech.status_text, statusSpeech.speech_lang, {
+      onEnd: () => {
+        if (speechSessionRef.current !== session) return
+        speakingOrderIdRef.current = null
+        setSpeakingOrderId(null)
+      },
+    })
+    if (!spoken && speechSessionRef.current === session) {
+      speakingOrderIdRef.current = null
+      setSpeakingOrderId(null)
+    }
+  }
 
   async function mutateItem(item, quantity) {
     setLoadingAction(item.dish_id)
@@ -96,6 +195,7 @@ function CartPanel({ cart, dishTypes, orders, restaurantNames, onCartChange, onO
 
       const order = await api.placeOrder(orderPreview.confirmation_id, highValueConfirmed)
       setPlacedOrder(order)
+      onOrderPlaced?.(order)
       setPreview(null)
       setHighValueConfirmed(false)
       try {
@@ -133,10 +233,10 @@ function CartPanel({ cart, dishTypes, orders, restaurantNames, onCartChange, onO
         </div>
 
         <div className="cart-tabs" role="tablist" aria-label="Cart and order history">
-          <button type="button" role="tab" aria-selected={activeTab === 'cart'} className={activeTab === 'cart' ? 'selected' : ''} onClick={() => setActiveTab('cart')}>
+          <button type="button" role="tab" aria-selected={activeTab === 'cart'} className={activeTab === 'cart' ? 'selected' : ''} onClick={() => selectTab('cart')}>
             Live cart <span>{itemCount}</span>
           </button>
-          <button type="button" role="tab" aria-selected={activeTab === 'orders'} className={activeTab === 'orders' ? 'selected' : ''} onClick={() => setActiveTab('orders')}>
+          <button type="button" role="tab" aria-selected={activeTab === 'orders'} className={activeTab === 'orders' ? 'selected' : ''} onClick={() => selectTab('orders')}>
             Orders{orders.length > 0 && <span>{orders.length}</span>}
           </button>
         </div>
@@ -237,7 +337,19 @@ function CartPanel({ cart, dishTypes, orders, restaurantNames, onCartChange, onO
               <article className="past-order-card" key={order.id}>
                 <div className="past-order-heading">
                   <div><span className="past-order-label">ORDER</span><strong>#{order.id.slice(0, 8)}</strong></div>
-                  <span className={`order-status status-${order.status.toLowerCase()}`}>{order.status.replaceAll('_', ' ')}</span>
+                  <div className="past-order-heading-actions">
+                    <span className={`order-status status-${order.status.toLowerCase()}`}>{order.status.replaceAll('_', ' ')}</span>
+                    <button
+                      type="button"
+                      className={`order-speech-button ${speakingOrderId === order.id ? 'is-speaking' : ''} ${loadingSpeechOrderId === order.id ? 'is-loading' : ''}`}
+                      aria-label="Listen to order status"
+                      title={speakingOrderId === order.id ? 'Stop speaking' : 'Listen to order status'}
+                      aria-busy={loadingSpeechOrderId === order.id}
+                      onClick={() => speakOrderStatus(order)}
+                    >
+                      {speakingOrderId === order.id ? <Square size={15} /> : <Volume2 size={17} />}
+                    </button>
+                  </div>
                 </div>
                 <p className="past-restaurant-name">{restaurantNames[order.restaurant_id] || `Restaurant ${order.restaurant_id}`}</p>
                 <div className="past-order-items">

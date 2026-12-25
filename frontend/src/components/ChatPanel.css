@@ -85,6 +85,27 @@
   gap: 12px;
 }
 
+.auto-speak-toggle {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid #eee8e0;
+  border-radius: 9px;
+  color: #827a72;
+  background: #fff;
+  cursor: pointer;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.auto-speak-toggle.is-enabled {
+  border-color: #f5d2b5;
+  color: #b45309;
+  background: #fff8f1;
+}
+
 .chat-encryption {
   display: inline-flex;
   align-items: center;
@@ -322,6 +343,37 @@
   line-height: 1.7;
 }
 
+.voice-message-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 8px;
+  line-height: 1;
+}
+
+.message-speak-button {
+  display: inline-grid;
+  width: 25px;
+  height: 25px;
+  margin: 7px 0 0 5px;
+  place-items: center;
+  border: 1px solid #eee8e0;
+  border-radius: 8px;
+  color: #9a6a43;
+  background: #fffaf5;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.user-message .message-speak-button {
+  display: none;
+}
+
 .user-message .chat-bubble {
   border: 0;
   border-radius: 16px 5px 16px 16px;
@@ -519,6 +571,54 @@
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
+.recording-status {
+  display: flex;
+  min-height: 35px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px 9px;
+  color: #b54708;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.recording-status time {
+  color: #76695f;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-indicator {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 9px;
+  color: #fff;
+  background: #dc4c38;
+  animation: recording-pulse 1.15s ease-in-out infinite;
+}
+
+.recording-status button {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid #f1c7bb;
+  border-radius: 8px;
+  color: #ad3b2b;
+  background: #fff7f5;
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.voice-error {
+  margin: 7px 2px 0;
+  color: #b42318;
+  font-size: 9px;
+}
+
 .chat-compose:focus-within {
   border-color: #f5b27e;
   box-shadow: 0 0 0 3px rgba(252, 128, 25, 0.09);
@@ -539,6 +639,7 @@
 }
 
 .compose-add-button,
+.compose-mic-button,
 .compose-send-button {
   display: grid;
   width: 36px;
@@ -548,6 +649,27 @@
   border: 0;
   border-radius: 11px;
   cursor: pointer;
+}
+
+.compose-mic-button {
+  color: #76695f;
+  background: #f6f3ef;
+}
+
+.compose-mic-button:hover:not(:disabled) {
+  color: #b45309;
+  background: #fff0e3;
+}
+
+.compose-mic-button.is-recording {
+  color: #fff;
+  background: #dc4c38;
+  animation: recording-pulse 1.15s ease-in-out infinite;
+}
+
+.compose-mic-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .compose-add-button {
@@ -595,6 +717,16 @@
   }
 }
 
+@keyframes recording-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 76, 56, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(220, 76, 56, 0);
+  }
+}
+
 @media (max-width: 760px) {
   .chat-panel {
     height: calc(100dvh - 105px);
@@ -622,6 +754,13 @@
 
   .chat-heading-copy p {
     font-size: 9px;
+  }
+
+  .auto-speak-toggle {
+    min-height: 31px;
+    gap: 4px;
+    padding: 0 7px;
+    font-size: 8px;
   }
 
   .mobile-cart-button {
@@ -685,6 +824,7 @@
 
   .chat-compose {
     min-height: 48px;
+    gap: 6px;
   }
 
   .compose-footer {
