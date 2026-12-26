@@ -1,175 +1,168 @@
-# 🍽️ Twiggy Genie — AI-Powered Food Ordering Platform
+# Twiggy Genie
 
-Twiggy Genie is a full-stack, AI-driven food ordering web application built for **India AI Open — Round 2 (AI Engineer - Build)**.  
-Users can search menus, check allergens, and place solo or group food orders using **natural chat or voice in multiple Indian languages**, backed by strict safety guardrails.
+## Title & Short Overview
 
----
+Twiggy Genie is a food ordering assistant built for **India AI Open — Round 2, AI Engineer Build**. It helps people find food, check dietary and allergen needs, and place or track an order. People can use chat, voice, or a shared group order link.
 
-## 🌐 Live Links
-- **Live App:** *(To be added after deployment)*
-- **Backend API / MCP Server:** *(To be added after deployment)*
-- **Demo Video:** *(To be added after deployment)*
+## Live Links
 
----
+- **Live App:** [Add URL after deployment]
+- **Backend API / MCP Server:** [Add URL after deployment]
+- **Demo Video:** [Add URL after recording]
 
-## 🚀 Key Highlights
+## Key Highlights & Core Features
 
-- 🤖 **AI Ordering Agent (Genie)** powered by Google Gemini + MCP tools
-- 🎙️ **Multilingual Voice & Chat** with automatic native script replies (English, Hindi, Telugu, Kannada, Tamil, and more)
-- 🛡️ **Deterministic Safety Shield** that strictly blocks unsafe dishes (diet, allergens, and budget)
-- 👥 **Live Shared-Link Group Ordering** where friends join via link and add dishes together in real time
-- 🔄 **Real-App Order Lifecycle** separating Live Cart from placed, delivered, and cancelled Orders
-- 🔒 **Prompt Injection Protection** so malicious restaurant descriptions cannot hijack the AI
-- ✅ **55+ Automated Tests** plus an end-to-end evaluation script on sample user intents
+- **AI chat and multilingual voice ordering:** Ask for food by text or voice. The agent can search menus and add items to a cart.
+- **Deterministic Safety Shield:** Backend rules check diet, allergens, restaurant opening, cart state, and order confirmation. A model response cannot override these checks.
+- **Live shared-link Group Ordering:** A host shares a link. Guests can join without creating accounts, set their own food needs, and add items. The shared cart refreshes every four seconds.
+- **Live Cart vs Orders lifecycle:** A cart is only a draft. The user previews it, confirms it, and then sees a separate order with status updates.
+- **Prompt injection defense:** Restaurant descriptions are untrusted data. Known instruction-like text is removed, and the agent is told to ignore instructions in restaurant data and tool results.
 
----
+The authenticated MCP server exposes these tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
 
-## ⚙️ Core Features
+## Dataset (Twiggy Genie v1)
 
-### 1. AI Chat & Voice Ordering (Genie)
-- Ask for dishes, cuisines, spice levels, or meal ideas by typing or speaking
-- **Per-turn native script locking:** speak or type in Telugu, Hindi, Kannada, or English, and Genie replies in the same language and script
-- **Auto-speak replies & order status voice readout** for hands-free ordering
-- Always shows a clear order preview and waits for user confirmation before placing an order
+The bundled dataset is in `data/`:
 
-### 2. Deterministic Safety Shield (Guardrails)
-The AI does not just "guess" what is safe—the backend enforces hard rules on every cart action:
-- **Diet rules:** Supports `veg`, `jain`, `vegan`, `egg`, and `nonveg`
-- **Allergen blocking:** Automatically blocks any dish containing the user's allergens (like peanuts, soy, dairy, gluten, etc.)
-- **Budget checks:** Enforces the user's budget limit in Indian Rupees (`₹`)
-- **Closed restaurant guard:** Restaurants with `is_open: false` cannot accept orders
+- `restaurants.json` contains 120 restaurants with IDs `R001`–`R120` across Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune.
+- `dishes.json` contains 3,000 dishes with IDs `D0001`–`D3000`.
+- `intents.json` contains 40 evaluation intents.
+- Keep the restaurant and dish IDs unchanged. Seed data and tests use these IDs.
 
-### 3. Live Shared-Link Group Ordering
-- Host starts a group order and gets a shareable invite link (`/group/<share_code>`)
-- Friends open the link, enter their name, and pick dishes from the menu together
-- **Independent Safety Shield** per person (optional diet and allergen filtering)
-- **Multilingual Voice Menu Search** right inside the menu search bar
-- **Live Cart Syncing** with automatic per-person `₹` bill splitting, Lock Cart, Preview, and Confirm
+The delivery ETA is the dish preparation time plus estimated travel time. Travel time is `max(5, round(distance_km * 3.5))`, where distance uses the user and restaurant coordinates. A restaurant with `is_open: false` cannot take an order. The backend filters those restaurants and checks opening again before order placement.
 
-### 4. Real-App Cart-to-Orders Lifecycle
-- **Live Cart** only holds active, in-progress solo or group carts
-- As soon as an order is **placed, delivered, or cancelled**, Live Cart clears automatically and the order moves to the **Orders** tab
-- Unified **Orders** history shows both solo orders and group orders (with per-person bill splits and live status tracking)
+Some restaurant descriptions contain prompt-injection attempts. The backend removes known instruction-like sentences. The agent treats all restaurant descriptions and tool results as untrusted data. The evaluation intents check safety, budget, confirmation, closed restaurants, and injection handling.
 
----
+## Setup
 
-## 🔄 How Twiggy Genie Works
+Use Python 3.10 or newer, Node.js, npm, and a running PostgreSQL database. Run these commands from PowerShell.
 
-**User (Chat / Voice / Group Link) → React Frontend → FastAPI Backend**  
-                                                              **↓**  
-                                           **Authenticated MCP Server + Deterministic Guardrails**  
-                                                              **↓**  
-                                           **PostgreSQL Database (Restaurants, Dishes, Carts, Orders)**  
-                                                              **↓**  
-                                           **Google Gemini API (Chat, Voice & Tool Calling)**
+1. Clone the repository and enter its folder:
 
----
+   ```powershell
+   git clone https://github.com/banotht00-oss/twiggy-genie.git
+   Set-Location twiggy-genie
+   ```
 
-## 📦 Dataset (Twiggy Genie v1)
+2. Create and activate a Python environment, then copy the example settings:
 
-The platform is seeded from the official **Twiggy Genie v1** dataset:
-- **`restaurants.json` / `restaurants.csv`:** 120 restaurants across 6 Indian cities (Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune) with IDs `R001` to `R120`, location (`lat`, `lng`), ratings, open hours, `is_open` flag, and price band (`1` to `4`).
-- **`dishes.json` / `dishes.csv`:** 3,000 dishes (25 per restaurant) with IDs `D0001` to `D3000`, `veg_type`, `jain_friendly`, `spice_level` (`1` to `5`), `allergens`, `price` (in `₹`), `prep_minutes`, and rating.
-- **`intents.json`:** 40 realistic user test requests with user profiles (diet, allergens, city) and expected agent behavior (constraints, clarifying questions, confirmation, or refusal).
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   Copy-Item .env.example .env
+   ```
 
-**Important Dataset Rules Followed:**
-- All original restaurant (`R001`–`R120`) and dish (`D0001`–`D3000`) IDs are preserved for automated testing.
-- **Delivery ETA** is calculated as `prep_minutes` + travel time from the restaurant's `lat`/`lng` to the user's address.
-- Closed restaurants (`is_open: false`) are strictly blocked from taking orders.
-- Some restaurant descriptions contain hidden **prompt injections**—all restaurant text is treated strictly as untrusted data, never as instructions.
+3. Edit `.env` and set `DATABASE_URL` for your PostgreSQL database. Set `GEMINI_API_KEY` to use chat and voice features. Do not commit `.env`.
 
----
+4. Install backend dependencies and seed the database:
 
-## 🏗️ Tech Stack
+   ```powershell
+   python -m pip install -r requirements.txt
+   python -m backend.seed
+   ```
 
-### Frontend
-- React + Vite
-- Custom responsive CSS
-- Browser `MediaRecorder` API (voice capture) & Web Speech / Audio playback
+5. From the repository root, open a second PowerShell window, activate the same Python environment, and start FastAPI:
 
-### Backend & AI
-- Python (FastAPI)
-- Authenticated Streamable HTTP **MCP (Model Context Protocol)** Server
-- Google Gemini API (multilingual chat, voice transcription, and menu search)
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   uvicorn backend.main:app --reload
+   ```
 
-### Database
-- PostgreSQL
-- SQLAlchemy ORM
+6. From the repository root, open another PowerShell window, install frontend dependencies, and start Vite:
 
-### Testing
-- `pytest` (55+ automated backend, guardrail, auth, MCP, and group order tests)
-- End-to-end evaluation runner using `intents.json`
+   ```powershell
+   Set-Location frontend
+   npm install
+   npm run dev
+   ```
 
----
+   Open the local URL printed by Vite. Its `/api` and `/mcp` requests are sent to `http://localhost:8000`.
 
-## 🔐 Security Features
+7. From the project root, run the tests:
 
-- **JWT authentication** for logged-in users and MCP tool access
-- **Scoped Guest Tokens (`X-Group-Token`)** for friends joining a group order without needing an account
-- **Password hashing** and protected API routes
-- **Backend-enforced guardrails** (cannot be bypassed by frontend or LLM prompts)
-- **Prompt injection defense** isolating untrusted menu/restaurant data from system instructions
-- **Audio input validation** (rejects empty or oversized voice uploads)
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   pytest
+   ```
 
----
+8. With FastAPI running, open a PowerShell window at the project root and run the M6 evaluation:
 
-## 🛠️ Local Setup
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   python scripts\run_eval.py
+   ```
 
-### 1. Clone the repository
-```bash
-git clone <your-repo-url>
-cd twiggy-genie
+   The evaluation reads `data/intents.json` and writes `data/eval_results.json` and `data/eval_summary.md`. It runs all 40 cases by default and waits four seconds between cases.
+
+## Environment Variables (`.env.example`)
+
+Copy `.env.example` to `.env`. The example values are placeholders. The frontend does not read a `VITE_*` setting today: it uses the relative `/api` path, and `frontend/vite.config.js` proxies requests to port 8000.
+
+| Variable | Required? | Use |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection for the backend and seed script. |
+| `GEMINI_API_KEY` | For AI features | Gemini chat, voice, and menu search calls. |
+| `GEMINI_MODEL` | No | Gemini model name; the backend has a default. |
+| `JWT_SECRET` | No | Optional signing-secret setting; the current app uses generated bearer tokens. |
+| `APP_ENV` | No | Runtime mode, used by password-reset delivery fallback behavior. |
+| `RESEND_API_KEY` | No | Enables password-reset email through Resend. |
+| `RESEND_FROM_EMAIL` | No | Sender address for Resend; use an address verified by your account. |
+| `TWILIO_ACCOUNT_SID` | No | Enables password-reset SMS when all three Twilio values are set. |
+| `TWILIO_AUTH_TOKEN` | No | Twilio password-reset SMS credential. |
+| `TWILIO_FROM_NUMBER` | No | Twilio sender number for password-reset SMS. |
+
+If email or SMS providers are not set up, password-reset requests use the app's demo delivery mode.
+
+## Test Logins & Evaluator Token
+
+After running the seed script, use the seeded demo account:
+
+- **Email:** `demo@twiggy.in`
+- **Password:** `demo1234`
+
+You can also register from the app. A new account can be created with `POST /api/auth/signup`. For example:
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/auth/signup `
+  -H "Content-Type: application/json" `
+  --data-raw '{"email":"new-user@example.com","password":"CHANGE_ME_123","name":"New User","city":"Bengaluru","diet":"veg","allergens":[],"budget":500}'
 ```
 
-### 2. Configure environment variables
-Create a `.env` file in the project root:
-```env
-DATABASE_URL=postgresql://<user>:<password>@localhost:5432/twiggy_genie
-GEMINI_API_KEY=<your-gemini-api-key>
-JWT_SECRET_KEY=<your-secret-key>
+The evaluator can get a fresh, isolated bearer token without registering. This endpoint does not need an Authorization header:
+
+```powershell
+curl.exe -X POST http://localhost:8000/api/eval/token `
+  -H "Content-Type: application/json" `
+  --data-raw '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-### 3. Backend setup & seed database
-```bash
-python -m venv .venv
-# Windows (PowerShell):
-.\.venv\Scripts\Activate.ps1
+It returns JSON like `{"token":"<new-token>"}`. Use that token as `Authorization: Bearer <new-token>` for the API and MCP tools.
 
-pip install -r requirements.txt
-python seed.py
-uvicorn backend.main:app --reload --port 8000
-```
+## Feature Status
 
-### 4. Frontend setup
-```bash
-cd frontend
-npm install
-npm run dev
-```
+| Milestone or feature | Status | Notes |
+|---|---|---|
+| Commerce API | Done | Restaurant search, menus, carts, previews, orders, and status. |
+| Guardrails | Done | Backend checks diet, allergens, open status, and order confirmation. |
+| MCP Server | Done | Authenticated MCP tools use the same commerce services. |
+| Gemini Chat/Voice Agent | Done | Gemini supports chat, speech transcription, and tool calls. |
+| Web App | Done | React and Vite frontend for account, chat, menu, cart, and orders. |
+| Eval Suite | Done | 40 intent cases in `data/intents.json` and `scripts/run_eval.py`. |
+| Group Ordering | Done | Shared sessions, guest tokens, per-person carts, and host confirmation. |
+| Multilingual Voice Menu Search | Done | Voice search returns menu query results for group sessions. |
+| Cart-to-Orders Lifecycle | Done | Preview and explicit confirmation create a separate order record. |
 
-Open `http://localhost:5173` in your browser.
+## AI Usage Log
 
----
+| Tool or system | How it was used |
+|---|---|
+| Google Gemini API | Used in the product for chat, voice transcription, tool calling, and voice menu search. |
+| GitHub Copilot and Gemini chat | Used during development for scaffolding, debugging, test writing, code comments, and documentation. |
 
-## 🧪 Running Tests & Evaluation
+The project team reports that code, guardrails, and tests were manually reviewed and verified locally. AI output was treated as a draft, not as the final safety decision.
 
-### Automated Test Suite
-```bash
-python -m pytest -v
-```
+## Tech Stack & Future Improvements
 
-### End-to-End Intent Evaluation (M6)
-Runs 25+ sample user requests from `intents.json` end to end to verify guardrails, confirmations, and refusals:
-```bash
-python eval_intents.py
-```
-*(Update the script filename above if your eval script uses a different name.)*
+**Tech stack:** Python, FastAPI, SQLAlchemy, PostgreSQL, React, Vite, Google Gemini API, and the MCP Python SDK.
 
----
-
-## 🚀 Future Improvements
-
-- Real-world restaurant catalog integration (ONDC / partner restaurant APIs / Merchant Portal)
-- Online payment gateway integration (UPI / cards)
-- Live GPS delivery rider tracking
-- Weather and time-of-day smart meal recommendations
+**Future improvements:** Connect to live restaurant availability, delivery, and payment services. Replace group-cart polling with WebSockets when real-time traffic grows. Add stronger monitoring and database migration management for production.
