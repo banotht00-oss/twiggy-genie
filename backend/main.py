@@ -9,7 +9,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.auth import router as auth_router
-from backend.database import Base, engine, ensure_user_phone_column
+from backend.database import (
+    Base,
+    engine,
+    ensure_group_order_cancel_reason_column,
+    ensure_user_phone_column,
+)
+from backend.group_orders import router as group_orders_router
 from backend.mcp_server import current_auth_header, mcp, mcp_http_app
 from backend.routes import router as api_router
 from backend.services import ServiceError
@@ -20,6 +26,7 @@ FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     ensure_user_phone_column()
+    ensure_group_order_cancel_reason_column()
     Base.metadata.create_all(bind=engine)
     async with mcp.session_manager.run():
         yield
@@ -61,6 +68,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(api_router)
+app.include_router(group_orders_router)
 app.mount("/mcp", mcp_http_app)
 
 

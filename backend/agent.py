@@ -392,6 +392,108 @@ def transcribe_multilingual_audio(
     }
 
 
+def extract_menu_voice_search(
+    audio_bytes: bytes,
+    mime_type: str,
+    dish_names: list[str],
+) -> dict[str, str]:
+    clean_mime = re.sub(r"\s*;.*$", "", mime_type).strip().lower()
+    allowed_mime_types = {
+        "audio/webm",
+        "audio/ogg",
+        "audio/wav",
+        "audio/mp4",
+        "audio/m4a",
+        "audio/mpeg",
+    }
+    if clean_mime not in allowed_mime_types:
+        raise ServiceError("Unsupported audio format.", status_code=400)
+    if not audio_bytes:
+        raise ServiceError("Audio cannot be empty.", status_code=400)
+
+    api_key = os.getenv("GEMINI_API_KEY", config.GEMINI_API_KEY).strip()
+    if not api_key:
+        raise ServiceError(
+            "GEMINI_API_KEY is not configured in .env",
+            status_code=503,
+        )
+
+    menu_context = json.dumps(dish_names, ensure_ascii=False)
+    model = config.GEMINI_MODEL or "gemini-3.5-flash-lite"
+    try:
+        client = _create_gemini_client(api_key)
+        response = client.models.generate_content(
+            model=model,
+            contents=[
+                types.Content(
+                    role="user",
+                    parts=[
+                        types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+                        types.Part(
+                            text=(
+                                "You are searching a menu in Twiggy, an Indian food "
+                                "ordering app. Understand speech in any language. "
+                                "For short or ambiguous Indian food-ordering clips, "
+                                "strongly prefer the likely Indian language rather "
+                                "than Indonesian or Malay unless unmistakable. "
+                                "This includes Hindi, Telugu, Kannada, Tamil, "
+                                "Bengali, Malayalam, Marathi, Gujarati, Punjabi, "
+                                "Urdu, English, and other languages you understand. "
+                                "Transcribe the exact spoken phrase in its original "
+                                "language and native script; do not translate it. "
+                                "Use these current menu dish and allergen entries "
+                                f"as context: {menu_context}. Produce a concise "
+                                "English search_query of one to three keywords that "
+                                "match those menu entries, including allergen names "
+                                "when spoken. Use an empty search_query if unclear. "
+                                "Return strict JSON with exactly the keys "
+                                '"transcript", "search_query", and "speech_lang". '
+                                "speech_lang must be a BCP-47 language tag."
+                            )
+                        ),
+                    ],
+                )
+            ],
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+    except (APIError, httpx.HTTPError) as exc:
+        raise ServiceError(f"Gemini API request failed: {exc}", status_code=502) from exc
+
+    response_text = getattr(response, "text", None)
+    if not response_text:
+        _, response_parts = _response_parts(response)
+        response_text = "".join(
+            part.text
+            for part in response_parts
+            if getattr(part, "text", None)
+        )
+    try:
+        result = json.loads(response_text or "")
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise ServiceError("Gemini returned an invalid menu voice search.") from exc
+    if not isinstance(result, dict) or not all(
+        isinstance(result.get(key), str)
+        for key in ("transcript", "search_query")
+    ):
+        raise ServiceError("Gemini returned an invalid menu voice search.")
+
+    transcript = result["transcript"].strip()
+    detected_language = _script_language(transcript)
+    speech_lang = _normalize_bcp47(result.get("speech_lang"))
+    if not speech_lang:
+        speech_lang = detected_language[0] if detected_language else "en-IN"
+
+    query_words = re.findall(
+        r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)?",
+        result["search_query"].strip(),
+    )
+    return {
+        "transcript": transcript,
+        "search_query": " ".join(query_words[:3]),
+        "speech_lang": speech_lang,
+    }
+
+
 def generate_order_status_speech(
     status: str,
     chat_context: list[str],

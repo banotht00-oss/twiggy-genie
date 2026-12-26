@@ -65,3 +65,37 @@ def ensure_user_phone_column() -> None:
                 "ON users (phone)"
             )
         )
+
+
+def ensure_group_order_cancel_reason_column() -> None:
+    with engine.begin() as connection:
+        inspector = inspect(connection)
+        if not inspector.has_table("group_order_sessions"):
+            return
+
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("group_order_sessions")
+        }
+        if "cancel_reason" in columns:
+            return
+
+        if connection.dialect.name == "postgresql":
+            connection.execute(
+                text(
+                    "ALTER TABLE group_order_sessions "
+                    "ADD COLUMN IF NOT EXISTS cancel_reason TEXT"
+                )
+            )
+        elif connection.dialect.name == "sqlite":
+            connection.execute(
+                text(
+                    "ALTER TABLE group_order_sessions "
+                    "ADD COLUMN cancel_reason TEXT"
+                )
+            )
+        else:
+            raise RuntimeError(
+                "Group-order cancellation-reason migration is not supported "
+                "for this database."
+            )

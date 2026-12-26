@@ -186,3 +186,73 @@ class OrderItem(Base):
     dish_name: Mapped[str] = mapped_column(String(255))
     unit_price: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(Integer)
+
+
+class GroupOrderSession(Base):
+    __tablename__ = "group_order_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_code: Mapped[str] = mapped_column(String(8), unique=True, index=True)
+    host_user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="OPEN")
+    per_person_limit: Mapped[float | None] = mapped_column(
+        Float, nullable=True, default=None
+    )
+    confirmation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    confirmation_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    final_order_id: Mapped[str | None] = mapped_column(
+        ForeignKey("orders.id"), nullable=True
+    )
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('OPEN', 'LOCKED', 'PLACED', 'CANCELLED')",
+            name="ck_group_order_sessions_status",
+        ),
+    )
+
+
+class GroupParticipant(Base):
+    __tablename__ = "group_participants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("group_order_sessions.id"), index=True
+    )
+    user_id: Mapped[str | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
+    display_name: Mapped[str] = mapped_column(String(255))
+    diet: Mapped[str] = mapped_column(String(20))
+    allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
+    personal_budget: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_host: Mapped[bool] = mapped_column(Boolean, default=False)
+    guest_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class GroupCartItem(Base):
+    __tablename__ = "group_cart_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("group_order_sessions.id"), index=True
+    )
+    participant_id: Mapped[int] = mapped_column(
+        ForeignKey("group_participants.id"), index=True
+    )
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), index=True)
+    quantity: Mapped[int] = mapped_column(Integer)
+    unit_price: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity >= 1",
+            name="ck_group_cart_items_quantity",
+        ),
+    )

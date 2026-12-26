@@ -5,6 +5,7 @@ import AuthView from './components/AuthView'
 import Navbar from './components/Navbar'
 import ChatPanel from './components/ChatPanel'
 import CartPanel from './components/CartPanel'
+import GroupOrderView from './components/GroupOrderView'
 import { normalizeSpeechLanguage, scriptLanguage } from './speech'
 import './App.css'
 
@@ -104,11 +105,15 @@ const emptyCart = {
 }
 
 function App() {
+  const [pathname, setPathname] = useState(
+    typeof window === 'undefined' ? '/' : window.location.pathname,
+  )
   const [profile, setProfile] = useState(null)
   const [messages, setMessages] = useState([])
   const [cart, setCart] = useState(emptyCart)
   const [dishTypes, setDishTypes] = useState({})
   const [orders, setOrders] = useState([])
+  const [groupOrderHistory, setGroupOrderHistory] = useState([])
   const [restaurantNames, setRestaurantNames] = useState({})
   const [authBusy, setAuthBusy] = useState(false)
   const [savingProfile, setSavingProfile] = useState(false)
@@ -118,6 +123,8 @@ function App() {
   const [toast, setToast] = useState(null)
   const [toastId, setToastId] = useState(0)
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
+  const [groupLifecycleNotice, setGroupLifecycleNotice] = useState('')
+  const [ordersTabRequest, setOrdersTabRequest] = useState(0)
   const [orderLangContext, setOrderLangContext] = useState(readOrderLangContext)
   const orderLangContextRef = useRef(orderLangContext)
   const ordersRef = useRef([])
@@ -128,6 +135,10 @@ function App() {
     setToast({ message, type })
     setToastId((current) => current + 1)
   }, [])
+
+  const reportError = useCallback((message) => {
+    notify(message, 'error')
+  }, [notify])
 
   const rememberOrderContext = useCallback((orderId, context) => {
     if (!orderId || !context) return
@@ -149,7 +160,12 @@ function App() {
   }, [notify])
 
   const refreshOrders = useCallback(async (context = null) => {
-    const orderList = await api.getOrders()
+    const token = window.localStorage.getItem('twiggy_token')
+    const [orderList, groupHistory] = await Promise.all([
+      api.getOrders(),
+      api.getGroupOrderHistory(token),
+    ])
+    setGroupOrderHistory(groupHistory)
     if (context && ordersLoadedRef.current) {
       const knownOrderIds = new Set(ordersRef.current.map((order) => order.id))
       orderList.forEach((order) => {
@@ -194,13 +210,59 @@ function App() {
     })
   }, [activeChatLang, messages, rememberOrderContext])
 
+  const navigateHome = useCallback(() => {
+    window.history.pushState({}, '', '/')
+    setPathname('/')
+  }, [])
+
+  const refreshCartAndOrders = useCallback(async () => {
+    const results = await Promise.allSettled([api.getCart(), refreshOrders()])
+    if (results[0].status === 'fulfilled') {
+      setCart(results[0].value)
+    } else {
+      notify(`Could not refresh cart: ${results[0].reason.message}`, 'error')
+    }
+    if (results[1].status === 'rejected') {
+      notify(`Could not refresh orders: ${results[1].reason.message}`, 'error')
+    }
+  }, [notify, refreshOrders])
+
+  const handleGroupOrderFinished = useCallback(async (status, order = null) => {
+    if (order) handleOrderPlaced(order)
+    setGroupLifecycleNotice(
+      status === 'CANCELLED'
+        ? 'Group order cancelled and moved to Orders'
+        : 'Group order placed!',
+    )
+    if (status === 'PLACED') setOrdersTabRequest((current) => current + 1)
+    await refreshCartAndOrders()
+  }, [handleOrderPlaced, refreshCartAndOrders])
+
+  const handleGroupOrderPlaced = useCallback(async (order) => {
+    await handleGroupOrderFinished('PLACED', order)
+    navigateHome()
+  }, [handleGroupOrderFinished, navigateHome])
+
   const recentMessages = recentUserMessages(messages)
+  const groupRouteMatch = pathname.match(/^\/group\/([^/]+)$/)
+
+  useEffect(() => {
+    const handlePopState = () => setPathname(window.location.pathname)
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
 
   useEffect(() => {
     if (!toast) return undefined
     const timer = window.setTimeout(() => setToast(null), 4200)
     return () => window.clearTimeout(timer)
   }, [toast, toastId])
+
+  useEffect(() => {
+    if (!groupLifecycleNotice) return undefined
+    const timer = window.setTimeout(() => setGroupLifecycleNotice(''), 6500)
+    return () => window.clearTimeout(timer)
+  }, [groupLifecycleNotice])
 
   useEffect(() => {
     let active = true
@@ -305,6 +367,9 @@ function App() {
       setMessages([])
       setCart(emptyCart)
       setOrders([])
+      setGroupOrderHistory([])
+      setGroupLifecycleNotice('')
+      setOrdersTabRequest(0)
       ordersRef.current = []
       ordersLoadedRef.current = false
       setRestaurantNames({})
@@ -324,6 +389,9 @@ function App() {
     setMessages([])
     setCart(emptyCart)
     setOrders([])
+    setGroupOrderHistory([])
+    setGroupLifecycleNotice('')
+    setOrdersTabRequest(0)
     ordersRef.current = []
     ordersLoadedRef.current = false
     setRestaurantNames({})
@@ -374,6 +442,15 @@ function App() {
       ])
       setCart(result.cart)
       rememberOrdersFromChat(result.tool_calls, orderContext)
+      if (result.tool_calls?.some((call) => (
+        call.ok && ['place_order', 'cancel_order'].includes(call.name)
+      ))) {
+        try {
+          setCart(await api.getCart())
+        } catch (error) {
+          notify(`Chat worked, but the cart could not refresh: ${error.message}`, 'error')
+        }
+      }
       try {
         await refreshOrders(orderContext)
       } catch (error) {
@@ -428,6 +505,15 @@ function App() {
       ])
       setCart(result.cart)
       rememberOrdersFromChat(result.tool_calls, orderContext)
+      if (result.tool_calls?.some((call) => (
+        call.ok && ['place_order', 'cancel_order'].includes(call.name)
+      ))) {
+        try {
+          setCart(await api.getCart())
+        } catch (error) {
+          notify(`Voice request worked, but the cart could not refresh: ${error.message}`, 'error')
+        }
+      }
       try {
         await refreshOrders(orderContext)
       } catch (error) {
@@ -438,6 +524,18 @@ function App() {
     } finally {
       setTyping(false)
     }
+  }
+
+  if (groupRouteMatch) {
+    return (
+      <GroupOrderView
+        shareCode={decodeURIComponent(groupRouteMatch[1])}
+        authToken={window.localStorage.getItem('twiggy_token')}
+        user={profile}
+        onBackHome={navigateHome}
+        onGroupOrderPlaced={handleGroupOrderPlaced}
+      />
+    )
   }
 
   if (loading) {
@@ -471,6 +569,7 @@ function App() {
           cart={cart}
           dishTypes={dishTypes}
           orders={orders}
+          groupOrderHistory={groupOrderHistory}
           activeChatLang={activeChatLang}
           orderLangContext={orderLangContext}
           recentUserMessages={recentMessages}
@@ -478,7 +577,13 @@ function App() {
           restaurantNames={restaurantNames}
           onOrdersRefresh={refreshOrders}
           onOrderPlaced={handleOrderPlaced}
-          onError={(message) => notify(message, 'error')}
+          onGroupOrderFinished={handleGroupOrderFinished}
+          groupLifecycleNotice={groupLifecycleNotice}
+          onDismissGroupLifecycleNotice={() => setGroupLifecycleNotice('')}
+          ordersTabRequest={ordersTabRequest}
+          profile={profile}
+          initialTab={ordersTabRequest > 0 ? 'orders' : 'cart'}
+          onError={reportError}
           drawerOpen={cartDrawerOpen}
           onDrawerOpenChange={setCartDrawerOpen}
         />

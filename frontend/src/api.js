@@ -1,18 +1,19 @@
 const API_ROOT = '/api'
 
 async function request(path, options = {}) {
+  const { skipStoredToken = false, ...fetchOptions } = options
   const token = window.localStorage.getItem('twiggy_token')
-  const headers = new Headers(options.headers || {})
+  const headers = new Headers(fetchOptions.headers || {})
 
-  if (token) {
+  if (token && !skipStoredToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`)
   }
-  if (options.body !== undefined) {
+  if (fetchOptions.body !== undefined) {
     headers.set('Content-Type', 'application/json')
   }
 
   const response = await fetch(`${API_ROOT}${path}`, {
-    ...options,
+    ...fetchOptions,
     headers,
   })
   const contentType = response.headers.get('content-type') || ''
@@ -36,6 +37,21 @@ function jsonRequest(method, body) {
   return {
     method,
     body: JSON.stringify(body),
+  }
+}
+
+function groupAuthHeaders(auth = {}) {
+  const headers = new Headers()
+  if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`)
+  if (auth.guestToken) headers.set('X-Group-Token', auth.guestToken)
+  return headers
+}
+
+function groupRequest(method, payload, auth) {
+  return {
+    ...jsonRequest(method, payload),
+    headers: groupAuthHeaders(auth),
+    skipStoredToken: true,
   }
 }
 
@@ -69,16 +85,85 @@ export const api = {
   getCart: () => request('/cart'),
   getRestaurantMenu: (restaurantId) =>
     request(`/restaurants/${encodeURIComponent(restaurantId)}/menu`),
+  getRestaurants: (city) =>
+    request(`/restaurants${city ? `?city=${encodeURIComponent(city)}` : ''}`),
   addCartItem: (dish_id, quantity = 1, clear_existing = false) =>
     request('/cart/items', jsonRequest('POST', { dish_id, quantity, clear_existing })),
   clearCart: () => request('/cart', { method: 'DELETE' }),
   previewOrder: () => request('/orders/preview', { method: 'POST' }),
   placeOrder: (confirmation_id, confirm_high_value = false) =>
     request('/orders', jsonRequest('POST', { confirmation_id, confirm_high_value })),
+  cancelOrder: (orderId) =>
+    request(`/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' }),
   getOrders: () => request('/orders'),
   fetchOrderStatusSpeech: (orderId, chatSample, preferredLang) =>
     request(`/orders/${encodeURIComponent(orderId)}/status-speech`, jsonRequest('POST', {
       chat_sample: chatSample,
       preferred_lang: preferredLang,
     })),
+  createGroupOrder: (token, payload) =>
+    request('/group-orders', groupRequest('POST', {
+      restaurant_id: payload.restaurant_id,
+      carry_over_cart: payload.carry_over_cart,
+    }, { token })),
+  getActiveGroupOrder: (token) =>
+    request('/group-orders/active', { headers: groupAuthHeaders({ token }), skipStoredToken: true }),
+  getGroupOrderHistory: (token) =>
+    request('/group-orders/history', {
+      headers: groupAuthHeaders({ token }),
+      skipStoredToken: true,
+    }),
+  getGroupOrder: (shareCode, { token, guestToken } = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}`, {
+      headers: groupAuthHeaders({ token, guestToken }),
+      skipStoredToken: true,
+    }),
+  voiceSearchGroupMenu: (shareCode, audioBase64, mimeType, auth = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/voice-search`, groupRequest('POST', {
+      audio_base64: audioBase64,
+      mime_type: mimeType,
+    }, auth)),
+  joinGroupOrder: (shareCode, payload) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/join`, {
+      ...jsonRequest('POST', payload),
+      skipStoredToken: true,
+    }),
+  updateGroupPreferences: (shareCode, payload, auth = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/preferences`, groupRequest('PATCH', payload, auth)),
+  addGroupItem: (shareCode, dishId, quantity, auth = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/items`, groupRequest('POST', {
+      dish_id: dishId,
+      quantity,
+    }, auth)),
+  updateGroupItem: (shareCode, itemId, quantity, auth = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/items/${encodeURIComponent(itemId)}`, groupRequest('PATCH', {
+      quantity,
+    }, auth)),
+  deleteGroupItem: (shareCode, itemId, auth = {}) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+      headers: groupAuthHeaders(auth),
+      skipStoredToken: true,
+    }),
+  setGroupOrderLock: (shareCode, locked, token) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/lock`, groupRequest('POST', { locked }, { token })),
+  cancelGroupOrder: (shareCode, token, reason = null) =>
+    reason === null
+      ? request(`/group-orders/${encodeURIComponent(shareCode)}/cancel`, {
+        method: 'POST',
+        headers: groupAuthHeaders({ token }),
+        skipStoredToken: true,
+      })
+      : request(
+        `/group-orders/${encodeURIComponent(shareCode)}/cancel`,
+        groupRequest('POST', { reason }, { token }),
+      ),
+  previewGroupOrder: (shareCode, token) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/preview`, {
+      method: 'POST',
+      headers: groupAuthHeaders({ token }),
+      skipStoredToken: true,
+    }),
+  confirmGroupOrder: (shareCode, payload, token) =>
+    request(`/group-orders/${encodeURIComponent(shareCode)}/confirm`, groupRequest('POST', payload, { token })),
 }
