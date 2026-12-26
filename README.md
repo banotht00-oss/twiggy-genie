@@ -4,11 +4,15 @@
 
 Twiggy Genie is a food ordering assistant built for **India AI Open — Round 2, AI Engineer Build**. It helps people find food, check dietary and allergen needs, and place or track an order. People can use chat, voice, or a shared group order link.
 
-## Live Links
+## Live Demo
 
-- **Live App:** [Add URL after deployment]
-- **Backend API / MCP Server:** [Add URL after deployment]
-- **Demo Video:** [Add URL after recording]
+- **Live app:** https://twiggy-genie-woad-gamma.vercel.app
+- **Backend API docs:** https://twiggy-genie-v4cb.onrender.com/docs
+- **Demo account:** `testuser@example.com` / `TestPass123`
+
+Render's free tier typically spins down after about 15 minutes of inactivity. The first login or API request may take up to about one minute while the backend wakes up.
+
+**Demo video:** [Add URL after recording]
 
 ## Key Highlights & Core Features
 
@@ -113,9 +117,9 @@ Copy `.env.example` to `.env`. The example values are placeholders. The frontend
 
 If email or SMS providers are not set up, password-reset requests use the app's demo delivery mode.
 
-## Test Logins & Evaluator Token
+## Local Test Login & Evaluator Token
 
-After running the seed script, use the seeded demo account:
+After running the seed script locally, use the seeded account:
 
 - **Email:** `demo@twiggy.in`
 - **Password:** `demo1234`

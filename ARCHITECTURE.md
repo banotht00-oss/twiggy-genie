@@ -1,41 +1,47 @@
 # Twiggy Genie Architecture
 
-## System Architecture Diagram
+## Production Architecture
+
+The production frontend is hosted on [Vercel](https://twiggy-genie-woad-gamma.vercel.app), the FastAPI backend and API docs are hosted on [Render](https://twiggy-genie-v4cb.onrender.com/docs), and application data is stored in Neon PostgreSQL.
 
 ```text
- Browser / Voice / Group Link                External MCP Client
-              |                                      |
-              v                                      | MCP
-      React + Vite Frontend                          |
-              | REST                                 |
-              +------------------+-------------------+
-                                 v
-             FastAPI Backend + Authenticated MCP Server
-                                 |
-                      +----------+----------+
-                      |                     |
-                      v                     v
-             Gemini Agent/API     Deterministic Guardrails
-                                            |
-                                            v
-                                       PostgreSQL
+ Browser / Voice / Group Link                      External MCP Client
+              |                                              |
+              v                                              | MCP
+ React + Vite Frontend on Vercel                            |
+ https://twiggy-genie-woad-gamma.vercel.app                 |
+              | REST                                         |
+              +----------------------+-----------------------+
+                                     v
+       FastAPI Backend + Authenticated MCP Server on Render
+       https://twiggy-genie-v4cb.onrender.com
+                                     |
+                       +-------------+-------------+
+                       |                           |
+                       v                           v
+              Gemini Agent/API          Deterministic Guardrails
+                                                   |
+                                                   v
+                                         Neon PostgreSQL
 ```
 
 The MCP server is mounted at `/mcp/` by the FastAPI application. MCP tools call the same service functions used by REST routes. The service and guardrail code checks data before cart changes or order placement. Gemini helps understand and answer user requests; it does not replace backend checks.
 
+For local development, Vite runs on its local development URL and proxies `/api` and `/mcp` requests to `http://localhost:8000`; the backend uses the configured local or development PostgreSQL database. These local settings do not describe the production deployment.
+
 ### Request flows
 
 1. **Solo chat or voice order**
-   - The browser sends text to `/api/chat` or audio to `/api/chat/voice`.
+   - In production, the browser on Vercel sends text to `/api/chat` or audio to `/api/chat/voice` on the Render backend.
    - FastAPI resolves the user's bearer token. For voice, the agent transcribes the audio.
    - The agent calls Gemini and may request a commerce tool.
    - Service functions check restaurant opening, diet, allergens, budget, and order state.
-   - The user reviews the cart preview and confirms. Only then does the backend create an order.
+   - The user reviews the cart preview and confirms. Only then does the backend create an order in Neon PostgreSQL.
 
 2. **MCP tool call**
    - An MCP client sends a request to `/mcp/` with a Bearer token.
    - The MCP server resolves that token to a user and calls the matching service function.
-   - The service applies its backend checks and reads or writes PostgreSQL.
+   - The service applies its backend checks and reads or writes Neon PostgreSQL.
    - The MCP server returns JSON-safe results to the client.
 
 3. **Shared-link group order**
