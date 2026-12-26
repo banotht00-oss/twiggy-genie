@@ -1,4 +1,4 @@
-const API_ROOT = '/api'
+const API_ROOT = `${(import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')}/api`
 
 // Send an API request with stored bearer auth and JSON handling
 async function request(path, options = {}) {

@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.auth import router as auth_router
+from backend.config import CORS_ORIGINS
 from backend.database import (
     Base,
     engine,
@@ -65,7 +66,7 @@ app.add_middleware(MCPRequestMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
