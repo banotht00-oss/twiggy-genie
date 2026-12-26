@@ -85,7 +85,27 @@ class SignupRequest(BaseModel):
     phone: str | None = None
     diet: Diet
     allergens: list[str] = Field(default_factory=list)
-    budget: int = 500
+    budget: int | None = None
+
+
+class UserProfileResponse(BaseModel):
+    id: str
+    email: str | None = None
+    phone: str | None = None
+    name: str
+    address: str
+    city: str
+    lat: float
+    lng: float
+    diet: Diet
+    allergens: list[str] = Field(default_factory=list)
+    budget: int | None = None
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserProfileResponse
 
 
 class LoginRequest(BaseModel):
@@ -182,21 +202,21 @@ def city_defaults(city: str) -> tuple[str, float, float, str]:
     raise HTTPException(status_code=422, detail="Unsupported city")
 
 
-def user_profile(user: User) -> dict[str, object]:
-    return {
-        "id": user.id,
-        "email": user.email,
-        "phone": user.phone,
-        "name": user.name,
-        "address": user.address,
-        "city": user.city,
-        "lat": user.lat,
-        "lng": user.lng,
-        "diet": user.diet,
-        "allergens": user.allergens,
-        "budget": user.budget,
-        "created_at": user.created_at,
-    }
+def user_profile(user: User) -> UserProfileResponse:
+    return UserProfileResponse(
+        id=user.id,
+        email=user.email,
+        phone=user.phone,
+        name=user.name,
+        address=user.address,
+        city=user.city,
+        lat=user.lat,
+        lng=user.lng,
+        diet=user.diet,
+        allergens=user.allergens or [],
+        budget=user.budget,
+        created_at=user.created_at,
+    )
 
 
 # resolve a bearer token to a user
@@ -247,8 +267,8 @@ def _commit_new_user(db: Session, user: User) -> User:
 
 
 # create an account and bearer token
-@router.post("/api/auth/signup")
-def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> dict[str, object]:
+@router.post("/api/auth/signup", response_model=AuthResponse)
+def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> AuthResponse:
     email = payload.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -269,12 +289,12 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> dict[str, o
         phone=normalize_phone(payload.phone),
     )
     user = _commit_new_user(db, user)
-    return {"token": user.token, "user": user_profile(user)}
+    return AuthResponse(token=user.token, user=user_profile(user))
 
 
 # authenticate credentials and return a token
-@router.post("/api/auth/login")
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, object]:
+@router.post("/api/auth/login", response_model=AuthResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
     email = payload.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(payload.password, user.password_hash):
@@ -283,24 +303,24 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, obj
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return {"token": user.token, "user": user_profile(user)}
+    return AuthResponse(token=user.token, user=user_profile(user))
 
 
 # return the signed-in profile
-@router.get("/api/auth/me")
-def get_me(user: User = Depends(get_current_user)) -> dict[str, object]:
+@router.get("/api/auth/me", response_model=UserProfileResponse)
+def get_me(user: User = Depends(get_current_user)) -> UserProfileResponse:
     return user_profile(user)
 
 
 # update fields in the signed-in profile
-@router.put("/api/auth/profile")
+@router.put("/api/auth/profile", response_model=UserProfileResponse)
 def update_profile(
     payload: ProfileUpdateRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, object]:
+) -> UserProfileResponse:
     updates = payload.dict(exclude_unset=True)
-    if any(value is None for value in updates.values()):
+    if any(value is None for field, value in updates.items() if field != "budget"):
         raise HTTPException(status_code=422, detail="Profile values cannot be null")
 
     if "city" in updates:

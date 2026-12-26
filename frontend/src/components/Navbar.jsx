@@ -24,7 +24,7 @@ function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
       address: profile.address,
       diet: profile.diet,
       allergens: profile.allergens || [],
-      budget: profile.budget,
+      budget: profile.budget ?? '',
     })
     setPreferencesOpen(true)
   }
@@ -44,7 +44,7 @@ function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
     event.preventDefault()
     const payload = {
       ...draft,
-      budget: Number(draft.budget),
+      budget: draft.budget === '' ? null : Number(draft.budget),
     }
     if (draft.city !== profile.city && draft.address === profile.address) {
       delete payload.address
@@ -133,8 +133,8 @@ function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
                 </div>
               </div>
               <label className="form-field">
-                <span>Usual meal budget (₹)</span>
-                <input type="number" min="1" value={draft.budget} onChange={(event) => setDraft({ ...draft, budget: event.target.value })} required />
+                <span>Usual meal budget (₹) <small>Optional</small></span>
+                <input type="number" min="1" value={draft.budget} onChange={(event) => setDraft({ ...draft, budget: event.target.value })} />
               </label>
               <button className="preferences-save" type="submit" disabled={savingProfile}>
                 {savingProfile ? 'Saving…' : 'Save preferences'}

@@ -320,7 +320,7 @@ const initialForm = {
   city: 'Bengaluru',
   diet: 'veg',
   allergens: [],
-  budget: 500,
+  budget: '',
 }
 
 // manage signup, login, and password reset
@@ -428,7 +428,7 @@ function AuthView({ onAuthenticate, busy, error }) {
         city: form.city,
         diet: form.diet,
         allergens: form.allergens,
-        budget: Number(form.budget),
+        budget: form.budget === '' ? null : Number(form.budget),
       })
     }
     onAuthenticate(mode, payload)
@@ -896,11 +896,11 @@ function AuthView({ onAuthenticate, busy, error }) {
                       </div>
                     </div>
                     <label className="form-field">
-                      <span>Usual meal budget <small>₹ per order</small></span>
+                      <span>Usual meal budget <small>Optional · ₹ per order</small></span>
                       <div className="auth-voice-input">
                         <div className="budget-input">
                           <span>₹</span>
-                          <input name="budget" type="number" min="1" value={form.budget} onChange={updateField} required />
+                          <input name="budget" type="number" min="1" value={form.budget} onChange={updateField} />
                         </div>
                         {voiceButton('signup-budget', 'budget', 'meal budget', (value) => setFieldValue('budget', value))}
                       </div>

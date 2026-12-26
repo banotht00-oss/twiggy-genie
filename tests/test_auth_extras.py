@@ -198,6 +198,38 @@ def _create_user(
     return email, password
 
 
+# accept an omitted budget at signup and an explicit null during profile updates
+def test_signup_and_profile_accept_null_budget(client: TestClient):
+    email = f"auth-budget-{uuid4().hex}@example.com"
+    response = client.post(
+        "/api/auth/signup",
+        json={
+            "email": email,
+            "password": "TwiggyPass123",
+            "name": "Budget Optional",
+            "city": "Bengaluru",
+            "diet": "veg",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user"]["budget"] is None
+
+    token = response.json()["token"]
+    updated = client.put(
+        "/api/auth/profile",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"budget": None},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["budget"] is None
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        assert user is not None
+        assert user.budget is None
+
+
 # generate a unique phone number for reset tests
 def _unique_phone() -> str:
     return f"9{uuid4().int % 1_000_000_000:09d}"

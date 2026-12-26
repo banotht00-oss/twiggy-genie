@@ -1,7 +1,16 @@
 .env
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+*-credentials.json
+service-account*.json
 
 .vscode/

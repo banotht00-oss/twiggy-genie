@@ -46,7 +46,7 @@ class User(Base):
     lng: Mapped[float] = mapped_column(Float)
     diet: Mapped[str] = mapped_column(String(20))
     allergens: Mapped[list[str]] = mapped_column(JSON, default=list)
-    budget: Mapped[int] = mapped_column(Integer, default=500)
+    budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 

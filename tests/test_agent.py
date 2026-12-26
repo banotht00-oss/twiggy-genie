@@ -8,7 +8,7 @@ from sqlalchemy import select
 from backend import config
 from backend.database import SessionLocal
 from backend.models import Dish, Restaurant
-from backend.agent import MAX_TOOL_STEPS, resolve_turn_language
+from backend.agent import MAX_TOOL_STEPS, _build_system_prompt, resolve_turn_language
 
 
 # create a disposable evaluation user and token
@@ -33,6 +33,20 @@ def _eval_token(
 # build bearer headers for API tests
 def _headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+# omit unset budget constraints from the prompt profile
+def test_system_prompt_omits_unset_budget():
+    user = SimpleNamespace(
+        name="Test User",
+        city="Bengaluru",
+        address="MG Road",
+        diet="veg",
+        allergens=[],
+        budget=None,
+    )
+
+    assert '"budget"' not in _build_system_prompt(user)
 
 
 # build a fake Gemini function call

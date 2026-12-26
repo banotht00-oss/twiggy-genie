@@ -310,7 +310,12 @@ function ChatPanel({
 
   const prompts = [
     { icon: '🍽️', text: `Find me a great ${dietLabel} meal` },
-    { icon: '🍰', text: `Suggest a dessert under ₹${profile.budget || 500}` },
+    {
+      icon: '🍰',
+      text: profile.budget == null
+        ? 'Suggest a dessert'
+        : `Suggest a dessert under ₹${profile.budget}`,
+    },
     { icon: '🛡️', text: 'Find something safe for my allergens' },
     { icon: '📍', text: `What restaurants are open in ${profile.city}?` },
   ]

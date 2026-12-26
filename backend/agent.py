@@ -176,8 +176,9 @@ def _build_system_prompt(user: User) -> str:
         "address": user.address,
         "diet": user.diet,
         "allergens": user.allergens or [],
-        "budget": user.budget,
     }
+    if user.budget is not None:
+        profile["budget"] = user.budget
     return (
         "You are Genie, a warm and concise food assistant. Help the user discover, "
         "order, track, and cancel food. Never suggest or try to add dishes that "

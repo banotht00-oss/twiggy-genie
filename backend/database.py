@@ -1,9 +1,7 @@
 from collections.abc import Iterator
-
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-
 from backend.config import DATABASE_URL
 
 

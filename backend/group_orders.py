@@ -455,7 +455,9 @@ def create_group_order(
         display_name=host.name,
         diet=_normalize_diet(host.diet),
         allergens=list(host.allergens or []),
-        personal_budget=float(host.budget),
+        personal_budget=(
+            float(host.budget) if host.budget is not None else None
+        ),
         is_host=True,
         guest_token=secrets.token_urlsafe(32),
     )

@@ -3,6 +3,7 @@ import json
 import math
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -115,6 +116,49 @@ def test_host_creation_profile_and_guest_join(client: TestClient):
     snapshot = client.get(f"/api/group-orders/{code}")
     assert snapshot.status_code == 200
     assert "guest_token" not in snapshot.text
+
+
+# allow a host without a meal budget to create an uncapped group order
+def test_host_without_budget_can_create_group_order(client: TestClient):
+    restaurant_id = f"X{uuid4().hex[:3].upper()}"
+    with SessionLocal.begin() as db:
+        db.add(
+            Restaurant(
+                id=restaurant_id,
+                name="Budget Test Restaurant",
+                city="Bengaluru",
+                cuisine="Indian",
+                description="",
+                lat=12.9716,
+                lng=77.5946,
+                rating=4.5,
+                open_hours="10:00-22:00",
+                is_open=True,
+                price_band=1,
+            )
+        )
+
+    signup = client.post(
+        "/api/auth/signup",
+        json={
+            "email": f"group-budget-{uuid4().hex}@example.com",
+            "password": "TwiggyPass123",
+            "name": "No Budget",
+            "city": "Bengaluru",
+            "diet": "veg",
+        },
+    )
+    assert signup.status_code == 200
+    assert signup.json()["user"]["budget"] is None
+
+    created = _create(
+        client,
+        signup.json()["token"],
+        restaurant_id=restaurant_id,
+    )
+
+    assert created.status_code == 200
+    assert created.json()["session"]["participants"][0]["personal_budget"] is None
 
 
 # verify participant safety rules stay isolated
