@@ -73,6 +73,8 @@ CITY_DEFAULTS: dict[str, CityDefaults] = {
 
 router = APIRouter()
 
+# --- Request Models ---
+
 
 class SignupRequest(BaseModel):
     email: str
@@ -197,6 +199,7 @@ def user_profile(user: User) -> dict[str, object]:
     }
 
 
+# resolve a bearer token to a user
 def get_current_user(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -219,6 +222,7 @@ def get_current_user(
     return user
 
 
+# save a new user and handle duplicates
 def _commit_new_user(db: Session, user: User) -> User:
     email = user.email
     phone = user.phone
@@ -242,6 +246,7 @@ def _commit_new_user(db: Session, user: User) -> User:
     return user
 
 
+# create an account and bearer token
 @router.post("/api/auth/signup")
 def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> dict[str, object]:
     email = payload.email.strip().lower()
@@ -267,6 +272,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)) -> dict[str, o
     return {"token": user.token, "user": user_profile(user)}
 
 
+# authenticate credentials and return a token
 @router.post("/api/auth/login")
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, object]:
     email = payload.email.strip().lower()
@@ -280,11 +286,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> dict[str, obj
     return {"token": user.token, "user": user_profile(user)}
 
 
+# return the signed-in profile
 @router.get("/api/auth/me")
 def get_me(user: User = Depends(get_current_user)) -> dict[str, object]:
     return user_profile(user)
 
 
+# update fields in the signed-in profile
 @router.put("/api/auth/profile")
 def update_profile(
     payload: ProfileUpdateRequest,
@@ -327,6 +335,7 @@ def update_profile(
     return user_profile(user)
 
 
+# create a disposable evaluation profile
 @router.post("/api/eval/token")
 def create_eval_token(
     payload: EvalTokenRequest,
@@ -350,6 +359,7 @@ def create_eval_token(
     return {"token": user.token}
 
 
+# limit voice form fills per client
 def _enforce_voice_fill_limit(ip_address: str) -> None:
     now = time.monotonic()
     with _voice_fill_lock:
@@ -367,6 +377,7 @@ def _enforce_voice_fill_limit(ip_address: str) -> None:
         timestamps.append(now)
 
 
+# transcribe one authentication form field
 @router.post("/api/auth/voice-fill")
 def voice_fill(
     payload: VoiceFillRequest,
@@ -411,6 +422,7 @@ def voice_fill(
     }
 
 
+# normalize a reset identifier phone
 def _normalize_identifier_phone(identifier: str) -> str | None:
     try:
         return normalize_phone(identifier)
@@ -418,6 +430,7 @@ def _normalize_identifier_phone(identifier: str) -> str | None:
         return None
 
 
+# find a reset account by email or phone
 def _find_user_by_identifier(db: Session, identifier: str) -> User | None:
     clean_identifier = identifier.strip()
     if "@" in clean_identifier:
@@ -430,6 +443,7 @@ def _find_user_by_identifier(db: Session, identifier: str) -> User | None:
     return db.scalar(select(User).where(User.phone == phone))
 
 
+# mask a reset destination for responses
 def _mask_destination(channel: str, destination: str) -> str:
     if channel == "email":
         local, _, domain = destination.partition("@")
@@ -445,10 +459,12 @@ def _mask_destination(channel: str, destination: str) -> str:
     return f"{prefix}******{digits[-4:]}"
 
 
+# get a timezone-aware UTC timestamp
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# request a password reset code
 @router.post("/api/auth/forgot-password")
 def forgot_password(
     payload: ForgotPasswordRequest,
@@ -520,6 +536,7 @@ def forgot_password(
     return response
 
 
+# verify a reset code and change password
 @router.post("/api/auth/reset-password")
 def reset_password(
     payload: ResetPasswordRequest,
@@ -556,3 +573,4 @@ def reset_password(
     reset_token.used_at = now
     db.commit()
     return {"message": "Password updated successfully."}
+# Account registration, login, profile, voice, and password reset endpoints

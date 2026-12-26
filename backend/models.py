@@ -17,14 +17,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
 
+# --- Model Defaults ---
 
+# generate a unique string for model IDs
+# generate a fresh UUID string for model IDs
 def _new_uuid() -> str:
     return str(uuid.uuid4())
 
 
+# provide timezone-aware UTC timestamps
+# provide timezone-aware default timestamps
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
+# --- Accounts and Chats ---
 
 class User(Base):
     __tablename__ = "users"
@@ -256,3 +262,4 @@ class GroupCartItem(Base):
             name="ck_group_cart_items_quantity",
         ),
     )
+# SQLAlchemy models for users, carts, orders, and group ordering

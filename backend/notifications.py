@@ -8,7 +8,9 @@ from backend.services import ServiceError
 logger = logging.getLogger(__name__)
 _TIMEOUT_SECONDS = 10.0
 
+# --- Delivery Providers ---
 
+# check whether email or SMS is configured
 def configured_delivery_mode(channel: str) -> str | None:
     if channel == "email":
         return "email" if os.getenv("RESEND_API_KEY", "").strip() else None
@@ -24,11 +26,13 @@ def configured_delivery_mode(channel: str) -> str | None:
     return None
 
 
+# fall back to demo reset delivery
 def _demo_fallback(channel: str, code: str) -> str:
     logger.warning("Password reset demo code for %s: %s", channel, code)
     return "demo"
 
 
+# send a reset code by email or SMS
 def send_password_reset(channel: str, destination: str, code: str) -> str:
     if channel == "email":
         api_key = os.getenv("RESEND_API_KEY", "").strip()
@@ -95,3 +99,4 @@ def send_password_reset(channel: str, destination: str, code: str) -> str:
             status_code=503,
         ) from exc
     return "sms"
+# Password reset delivery through email, SMS, or demo fallback

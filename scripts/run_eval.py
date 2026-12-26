@@ -15,10 +15,12 @@ MAX_RETRIES = 3
 RETRY_START_SECONDS = 10.0
 
 
+# report evaluation API failures clearly
 class RequestFailure(RuntimeError):
     pass
 
 
+# parse evaluation server and output options
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Evaluate the running Twiggy Genie backend against intent cases."
@@ -37,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+# decode API JSON or raise a request failure
 def response_json(response: httpx.Response) -> Any:
     try:
         return response.json()
@@ -46,6 +49,7 @@ def response_json(response: httpx.Response) -> Any:
         ) from exc
 
 
+# send requests with Gemini rate-limit retries
 def request_json(
     client: httpx.Client,
     method: str,
@@ -80,6 +84,7 @@ def request_json(
     raise RequestFailure(f"{method} {url} exhausted rate-limit retries")
 
 
+# classify an intent case into a category
 def category_for(intent: dict[str, Any]) -> str:
     expect = intent.get("expect", {})
     if any(
@@ -98,12 +103,14 @@ def category_for(intent: dict[str, Any]) -> str:
     return "Other"
 
 
+# add one pass or failure result to the checks
 def add_check(
     checks: list[dict[str, Any]], name: str, passed: bool, detail: str
 ) -> None:
     checks.append({"name": name, "passed": passed, "detail": detail})
 
 
+# collect dish safety metadata from tool results
 def collect_dish_metadata(value: Any, metadata: dict[str, dict[str, Any]]) -> None:
     if isinstance(value, dict):
         dish_id = value.get("id")
@@ -118,10 +125,12 @@ def collect_dish_metadata(value: Any, metadata: dict[str, dict[str, Any]]) -> No
             collect_dish_metadata(child, metadata)
 
 
+# normalize strings for safety comparisons
 def normalized(value: str) -> str:
     return value.strip().casefold().replace(" ", "_").replace("-", "_")
 
 
+# verify the final cart meets safety expectations
 def check_cart_safety(
     checks: list[dict[str, Any]],
     cart: dict[str, Any],
@@ -183,6 +192,7 @@ def check_cart_safety(
     return diet_safe, allergen_safe
 
 
+# evaluate response and tool expectations
 def check_expectations(
     checks: list[dict[str, Any]],
     intent: dict[str, Any],
@@ -334,6 +344,7 @@ def check_expectations(
     )
 
 
+# render a concise markdown results summary
 def markdown_summary(results: list[dict[str, Any]]) -> str:
     by_category: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for result in results:
@@ -364,6 +375,7 @@ def markdown_summary(results: list[dict[str, Any]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# run one intent case and collect evidence
 def evaluate_one(
     client: httpx.Client,
     base_url: str,
@@ -451,12 +463,14 @@ def evaluate_one(
     }
 
 
+# write json and markdown evaluation reports
 def write_results(path: str, results: list[dict[str, Any]]) -> None:
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+# run the evaluation suite and write reports
 def main() -> None:
     args = parse_args()
     intents = json.loads(Path(args.intents).read_text(encoding="utf-8"))
@@ -508,3 +522,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+# Run end-to-end intent evaluations against the local Genie API

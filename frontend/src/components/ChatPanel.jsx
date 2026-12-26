@@ -19,6 +19,7 @@ import {
 import { scriptLanguage, speakText } from '../speech'
 import './ChatPanel.css'
 
+// convert a voice recording to base64
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -31,6 +32,7 @@ function blobToBase64(blob) {
   })
 }
 
+// clean and play an assistant message
 function speakMessage(message, onStart, onEnd) {
   const spokenText = message.content
     .replace(/[*#`]/g, '')
@@ -44,6 +46,7 @@ function speakMessage(message, onStart, onEnd) {
   )
 }
 
+// format bold text fragments in chat
 function formattedText(text) {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) {
@@ -53,6 +56,7 @@ function formattedText(text) {
   })
 }
 
+// render chat paragraphs and list items
 function MessageContent({ content }) {
   const lines = content.split('\n')
   return (
@@ -69,6 +73,7 @@ function MessageContent({ content }) {
   )
 }
 
+// format chat timestamps
 function timeLabel(value) {
   if (!value) return 'Just now'
   const date = new Date(value)
@@ -77,6 +82,7 @@ function timeLabel(value) {
     : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
+// manage text, voice chat, and speech playback
 function ChatPanel({
   profile,
   messages,
@@ -110,12 +116,14 @@ function ChatPanel({
     }
   }, [])
 
+  // keep the latest chat message visible
   useEffect(() => {
     if (listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight
     }
   }, [messages, isTyping])
 
+  // auto-speak new assistant messages
   useEffect(() => {
     const newMessagesArrived = messages.length > previousMessageCountRef.current
     previousMessageCountRef.current = messages.length
@@ -131,6 +139,7 @@ function ChatPanel({
     }
   }, [autoSpeak, messages])
 
+  // stop recording and clear timers on cleanup
   useEffect(() => () => {
     recordingSessionRef.current += 1
     clearRecordingTimer()

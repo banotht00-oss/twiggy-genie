@@ -22,6 +22,7 @@ from backend.models import (
 )
 
 
+# carry a service message and HTTP status
 class ServiceError(Exception):
     def __init__(self, message: str, status_code: int = 400) -> None:
         super().__init__(message)
@@ -29,14 +30,17 @@ class ServiceError(Exception):
         self.status_code = status_code
 
 
+# get a timezone-aware UTC timestamp
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# attach UTC when a stored timestamp is naive
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
+# estimate restaurant distance with haversine
 def _distance_km(user: User, restaurant: Restaurant) -> float:
     latitude1, latitude2 = math.radians(user.lat), math.radians(restaurant.lat)
     latitude_delta = latitude2 - latitude1
@@ -51,11 +55,13 @@ def _distance_km(user: User, restaurant: Restaurant) -> float:
     return 6371.0 * 2 * math.atan2(math.sqrt(haversine), math.sqrt(1 - haversine))
 
 
+# combine prep and travel time for delivery
 def calculate_eta_minutes(user: User, restaurant: Restaurant, prep_minutes: int) -> int:
     travel_time = max(5, round(_distance_km(user, restaurant) * 3.5))
     return prep_minutes + travel_time
 
 
+# apply diet and allergen checks to a dish
 def _dish_is_safe(user: User, dish: Dish) -> tuple[bool, str]:
     diet_safe, diet_reason = check_diet_compatible(user.diet, dish)
     if not diet_safe:
@@ -63,6 +69,7 @@ def _dish_is_safe(user: User, dish: Dish) -> tuple[bool, str]:
     return check_allergen_safe(user.allergens or [], dish.allergens or [])
 
 
+# serialize dish fields for API responses
 def _dish_dict(dish: Dish) -> dict[str, object]:
     return {
         "id": dish.id,
@@ -77,6 +84,7 @@ def _dish_dict(dish: Dish) -> dict[str, object]:
     }
 
 
+# serialize restaurant fields for API responses
 def _restaurant_dict(
     user: User, restaurant: Restaurant, prep_minutes: int = 0
 ) -> dict[str, object]:
@@ -94,6 +102,7 @@ def _restaurant_dict(
     }
 
 
+# load cart items with dish and restaurant data
 def _cart_rows(db: Session, user: User) -> list[tuple[CartItem, Dish, Restaurant]]:
     return list(
         db.execute(
@@ -106,6 +115,7 @@ def _cart_rows(db: Session, user: User) -> list[tuple[CartItem, Dish, Restaurant
     )
 
 
+# build the shared cart summary
 def _cart_summary(
     restaurant: Restaurant,
     items: list[dict[str, object]],
@@ -128,6 +138,7 @@ def _cart_summary(
     }
 
 
+# search safe restaurants and dishes
 def search_restaurants(
     db: Session,
     user: User,
@@ -206,6 +217,7 @@ def search_restaurants(
     return results
 
 
+# return a menu with dish safety annotations
 def get_menu(db: Session, user: User, restaurant_id: str) -> dict[str, object]:
     restaurant = db.get(Restaurant, restaurant_id)
     if restaurant is None:
@@ -227,6 +239,7 @@ def get_menu(db: Session, user: User, restaurant_id: str) -> dict[str, object]:
     return details
 
 
+# add, increment, or remove a cart dish
 def add_to_cart(
     db: Session,
     user: User,
@@ -285,12 +298,14 @@ def add_to_cart(
     return view_cart(db, user)
 
 
+# remove every item from the user's cart
 def clear_cart(db: Session, user: User) -> dict[str, object]:
     db.execute(delete(CartItem).where(CartItem.user_id == user.id))
     db.commit()
     return view_cart(db, user)
 
 
+# build the detailed current cart response
 def view_cart(db: Session, user: User) -> dict[str, object]:
     rows = _cart_rows(db, user)
     if not rows:
@@ -330,6 +345,7 @@ def view_cart(db: Session, user: User) -> dict[str, object]:
     )
 
 
+# revalidate cart items before checkout
 def _validated_cart(
     db: Session, user: User
 ) -> tuple[list[tuple[CartItem, Dish, Restaurant]], Restaurant, int, int]:
@@ -353,6 +369,7 @@ def _validated_cart(
     return rows, restaurant, subtotal, max_prep_minutes
 
 
+# validate cart and create an order preview
 def preview_order(db: Session, user: User) -> dict[str, object]:
     rows, restaurant, total_amount, max_prep_minutes = _validated_cart(db, user)
     confirmation = OrderConfirmation(
@@ -388,6 +405,7 @@ def preview_order(db: Session, user: User) -> dict[str, object]:
     }
 
 
+# serialize an order and its item rows
 def _order_dict(db: Session, order: Order) -> dict[str, object]:
     items = db.scalars(
         select(OrderItem).where(OrderItem.order_id == order.id).order_by(OrderItem.id)
@@ -415,6 +433,7 @@ def _order_dict(db: Session, order: Order) -> dict[str, object]:
     }
 
 
+# place an order from a valid preview
 def place_order(
     db: Session,
     user: User,
@@ -472,6 +491,7 @@ def place_order(
     return _order_dict(db, order)
 
 
+# advance a simulated order status by elapsed time
 def get_simulated_status(db: Session, order: Order) -> str:
     if order.status == "CANCELLED":
         return "CANCELLED"
@@ -494,6 +514,7 @@ def get_simulated_status(db: Session, order: Order) -> str:
     return status
 
 
+# refresh and list all user orders
 def list_orders(db: Session, user: User) -> list[dict[str, object]]:
     orders = db.scalars(
         select(Order).where(Order.user_id == user.id).order_by(Order.created_at.desc())
@@ -503,6 +524,7 @@ def list_orders(db: Session, user: User) -> list[dict[str, object]]:
     return [_order_dict(db, order) for order in orders]
 
 
+# return status for one owned order
 def track_order(db: Session, user: User, order_id: str) -> dict[str, object]:
     order = db.get(Order, order_id)
     if order is None:
@@ -513,6 +535,7 @@ def track_order(db: Session, user: User, order_id: str) -> dict[str, object]:
     return _order_dict(db, order)
 
 
+# cancel an owned eligible order
 def cancel_order(db: Session, user: User, order_id: str) -> dict[str, object]:
     order = db.get(Order, order_id)
     if order is None:
@@ -527,3 +550,4 @@ def cancel_order(db: Session, user: User, order_id: str) -> dict[str, object]:
     db.commit()
     db.refresh(order)
     return _order_dict(db, order)
+# Shared restaurant, cart, order, and delivery simulation business logic

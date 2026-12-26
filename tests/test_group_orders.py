@@ -13,6 +13,7 @@ from backend.database import SessionLocal
 from backend.models import Dish, Restaurant
 
 
+# create an evaluation token with profile values
 def _token(client: TestClient, diet: str = "nonveg", allergens=None, budget: int = 500) -> str:
     response = client.post(
         "/api/eval/token",
@@ -27,10 +28,12 @@ def _token(client: TestClient, diet: str = "nonveg", allergens=None, budget: int
     return response.json()["token"]
 
 
+# build bearer headers for group-order tests
 def _headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+# return a lightweight dish model for unit setup
 def _dish(**filters) -> Dish:
     with SessionLocal() as db:
         restaurants = {
@@ -55,6 +58,7 @@ def _dish(**filters) -> Dish:
     raise AssertionError("No matching open dish found")
 
 
+# create a group session through the REST API
 def _create(
     client: TestClient,
     token: str,
@@ -82,6 +86,7 @@ def _create(
     return created
 
 
+# verify host setup and guest join create a session
 def test_host_creation_profile_and_guest_join(client: TestClient):
     dish = _dish(veg_type="veg", jain_friendly=True)
     token = _token(client, diet="jain", allergens=["peanut"], budget=700)
@@ -112,6 +117,7 @@ def test_host_creation_profile_and_guest_join(client: TestClient):
     assert "guest_token" not in snapshot.text
 
 
+# verify participant safety rules stay isolated
 def test_per_participant_safety_is_isolated(client: TestClient):
     with SessionLocal() as db:
         open_restaurants = db.scalars(
@@ -178,6 +184,7 @@ def test_per_participant_safety_is_isolated(client: TestClient):
     assert host_add.status_code == 200
 
 
+# verify menu safety labels match the viewer
 def test_menu_safety_annotations_are_viewer_specific(client: TestClient):
     dish = _dish(allergen="peanut")
     host = _token(client, diet="nonveg", allergens=[], budget=5000)
@@ -197,6 +204,7 @@ def test_menu_safety_annotations_are_viewer_specific(client: TestClient):
     assert guest_dish["blocked_reason"]
 
 
+# verify personal budgets stay isolated
 def test_personal_budgets_are_isolated_per_participant(client: TestClient):
     dish = _dish(veg_type="veg")
     host = _token(client, diet="veg", budget=dish.price)
@@ -249,6 +257,7 @@ def test_personal_budgets_are_isolated_per_participant(client: TestClient):
     assert participant_totals["Higher Budget Guest"] == dish.price * quantity
 
 
+# fake Gemini menu-search responses for voice tests
 class _FakeGeminiModels:
     def __init__(self, responses: list[dict[str, str]]):
         self.responses = list(responses)
@@ -259,6 +268,7 @@ class _FakeGeminiModels:
         return SimpleNamespace(text=json.dumps(self.responses.pop(0), ensure_ascii=False))
 
 
+# install a fake Gemini menu voice-search model
 def _mock_menu_search_gemini(
     monkeypatch: pytest.MonkeyPatch,
     responses: list[dict[str, str]],
@@ -271,6 +281,7 @@ def _mock_menu_search_gemini(
     return models
 
 
+# build a base64 group voice-search request
 def _voice_search_payload(audio_bytes: bytes = b"fake audio") -> dict[str, str]:
     return {
         "audio_base64": base64.b64encode(audio_bytes).decode("ascii"),
@@ -278,6 +289,7 @@ def _voice_search_payload(audio_bytes: bytes = b"fake audio") -> dict[str, str]:
     }
 
 
+# verify host and guest can search by voice
 def test_group_voice_search_accepts_host_and_guest(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -331,6 +343,7 @@ def test_group_voice_search_accepts_host_and_guest(
     assert len(fake_models.calls) == 2
 
 
+# verify invalid group voice searches are rejected
 def test_group_voice_search_rejects_unauthenticated_empty_and_oversized_audio(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -358,6 +371,7 @@ def test_group_voice_search_rejects_unauthenticated_empty_and_oversized_audio(
     assert oversized.status_code == 413
 
 
+# verify preferences reject unsafe existing items
 def test_preferences_reject_conflicts_and_allow_safe_updates(client: TestClient):
     veg_dish = _dish(veg_type="veg", jain_friendly=False)
     host = _token(client, diet="nonveg", budget=5000)
@@ -392,6 +406,7 @@ def test_preferences_reject_conflicts_and_allow_safe_updates(client: TestClient)
     assert guest_safe.status_code == 200
 
 
+# verify guests cannot change another participant
 def test_guest_cannot_modify_another_participant_or_host_controls(client: TestClient):
     dish = _dish(veg_type="veg")
     host = _token(client, diet="veg", budget=5000)
@@ -437,6 +452,7 @@ def test_guest_cannot_modify_another_participant_or_host_controls(client: TestCl
     ).status_code == 403
 
 
+# verify previews protect stale and high-value checkout
 def test_preview_confirm_fake_stale_and_high_value(client: TestClient):
     dish = _dish(veg_type="veg")
     host = _token(client, diet="veg", budget=10000)
@@ -500,6 +516,7 @@ def test_preview_confirm_fake_stale_and_high_value(client: TestClient):
     assert snapshot["order"]["id"] == order_id
 
 
+# verify confirmation clears cart and saves history
 def test_confirm_clears_carried_cart_and_moves_group_to_history(client: TestClient):
     dish = _dish()
     host = _token(client, diet="nonveg", budget=10000)
@@ -535,6 +552,7 @@ def test_confirm_clears_carried_cart_and_moves_group_to_history(client: TestClie
     assert "guest_token" not in history.text
 
 
+# verify cancellation moves a session to history
 def test_cancelled_group_moves_from_active_to_history(client: TestClient):
     dish = _dish()
     host = _token(client, diet="nonveg", budget=10000)
@@ -553,6 +571,7 @@ def test_cancelled_group_moves_from_active_to_history(client: TestClient):
     assert history.json()[0]["cancel_reason"] == "Cancelled by host"
 
 
+# verify history includes only host sessions
 def test_group_order_history_is_scoped_to_host(client: TestClient):
     dish = _dish()
     host = _token(client, diet="nonveg", budget=10000)

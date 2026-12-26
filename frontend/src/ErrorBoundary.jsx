@@ -1,12 +1,15 @@
 import { Component } from 'react'
 
 class ErrorBoundary extends Component {
+  // catch rendering failures and present a reload fallback
   state = { hasError: false }
 
+  // mark the boundary as failed when a child throws
   static getDerivedStateFromError() {
     return { hasError: true }
   }
 
+  // report unexpected rendering failures to the console
   componentDidCatch(error, info) {
     console.error('Twiggy Genie encountered a rendering error:', error, info)
   }
@@ -42,3 +45,4 @@ class ErrorBoundary extends Component {
 }
 
 export default ErrorBoundary
+// Render fallback UI when a React component throws unexpectedly

@@ -13,7 +13,9 @@ from backend.models import Dish, Restaurant, User
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
+# --- Dataset Loading ---
 
+# load and validate one fixed-size JSON dataset
 def _load_dataset(filename: str, expected_ids: set[str]) -> list[dict[str, Any]]:
     path = DATA_DIR / filename
     with path.open(encoding="utf-8") as dataset_file:
@@ -31,6 +33,7 @@ def _load_dataset(filename: str, expected_ids: set[str]) -> list[dict[str, Any]]
     return records
 
 
+# upsert restaurant or dish records from JSON
 def _upsert_records(
     session: Session,
     model: type[Restaurant] | type[Dish],
@@ -50,6 +53,7 @@ def _upsert_records(
     )
 
 
+# create the demo account once for local evaluation
 def _seed_demo_user(session: Session) -> None:
     email = "demo@twiggy.in"
     if session.scalar(select(User.id).where(User.email == email)) is not None:
@@ -73,6 +77,7 @@ def _seed_demo_user(session: Session) -> None:
     )
 
 
+# load bundled data and create the demo account
 def seed() -> None:
     restaurants = _load_dataset(
         "restaurants.json",
@@ -97,3 +102,4 @@ def seed() -> None:
 
 if __name__ == "__main__":
     seed()
+# Seed database records from bundled restaurant and dish datasets

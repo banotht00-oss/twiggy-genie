@@ -22,7 +22,9 @@ from backend.services import ServiceError
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
+# --- Application Startup ---
 
+# prepare database migrations and start MCP sessions
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     ensure_user_phone_column()
@@ -32,10 +34,13 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
         yield
 
 
+# pass bearer auth into MCP requests through context
 class MCPRequestMiddleware:
+    # store the downstream ASGI application
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
+    # forward MCP auth headers and normalize the path
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -72,6 +77,7 @@ app.include_router(group_orders_router)
 app.mount("/mcp", mcp_http_app)
 
 
+# convert shared service errors into JSON responses
 @app.exception_handler(ServiceError)
 async def service_error_handler(request: Request, exc: ServiceError) -> JSONResponse:
     return JSONResponse(
@@ -80,6 +86,7 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
     )
 
 
+# report whether the application server is healthy
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -91,6 +98,7 @@ if FRONTEND_DIST.is_dir():
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
+    # serve built assets or the single-page app fallback
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str) -> FileResponse:
         if full_path == "api" or full_path.startswith("api/"):
@@ -108,3 +116,4 @@ if FRONTEND_DIST.is_dir():
                 return FileResponse(requested_file)
 
         return FileResponse(FRONTEND_DIST / "index.html")
+# FastAPI application setup, middleware, routes, and frontend serving

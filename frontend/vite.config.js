@@ -17,3 +17,4 @@ export default defineConfig({
     },
   },
 })
+// Vite development and build configuration for the React frontend

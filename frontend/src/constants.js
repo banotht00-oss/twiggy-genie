@@ -25,3 +25,4 @@ export const ALLERGEN_OPTIONS = [
   'sesame',
   'fish',
 ]
+// Shared city, diet, and allergen choices used across forms

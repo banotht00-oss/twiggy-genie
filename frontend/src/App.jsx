@@ -12,6 +12,7 @@ import './App.css'
 const ORDER_LANG_CONTEXT_KEY = 'twiggy_order_lang_context'
 const LATEST_VOICE_LANGUAGE_KEY = 'twiggy_latest_voice_language'
 
+// Restore persisted language context for order status speech
 function readOrderLangContext() {
   if (typeof window === 'undefined') return {}
   try {
@@ -23,6 +24,7 @@ function readOrderLangContext() {
   }
 }
 
+// collect recent user turns for order speech
 function recentUserMessages(messages) {
   return messages
     .filter((message) => message.role === 'user' && typeof message.content === 'string')
@@ -30,6 +32,7 @@ function recentUserMessages(messages) {
     .map((message) => message.content)
 }
 
+// restore voice language hints onto chat turns
 function restoreLatestVoiceLanguage(messages) {
   if (typeof window === 'undefined') return messages
   try {
@@ -54,6 +57,7 @@ function restoreLatestVoiceLanguage(messages) {
   }
 }
 
+// resolve the language used in the latest turn
 function activeLanguageFromMessages(messages) {
   let latestUserMessage = null
   let latestUserIndex = -1
@@ -104,6 +108,7 @@ const emptyCart = {
   requires_extra_confirm: false,
 }
 
+// coordinate chat, auth, cart, and order views
 function App() {
   const [pathname, setPathname] = useState(
     typeof window === 'undefined' ? '/' : window.location.pathname,
@@ -131,15 +136,18 @@ function App() {
   const ordersLoadedRef = useRef(false)
   const activeChatLang = activeLanguageFromMessages(messages)
 
+  // show a success or error toast
   const notify = useCallback((message, type = 'success') => {
     setToast({ message, type })
     setToastId((current) => current + 1)
   }, [])
 
+  // route errors through the toast notifier
   const reportError = useCallback((message) => {
     notify(message, 'error')
   }, [notify])
 
+  // remember language context for order speech
   const rememberOrderContext = useCallback((orderId, context) => {
     if (!orderId || !context) return
     const savedContext = {
@@ -159,6 +167,7 @@ function App() {
     }
   }, [notify])
 
+  // refresh individual and group order histories
   const refreshOrders = useCallback(async (context = null) => {
     const token = window.localStorage.getItem('twiggy_token')
     const [orderList, groupHistory] = await Promise.all([
@@ -195,6 +204,7 @@ function App() {
     return orderList
   }, [notify, rememberOrderContext])
 
+  // remember chat language when an order is placed
   const rememberOrdersFromChat = useCallback((toolCalls, context) => {
     toolCalls?.forEach((call) => {
       if (call.name === 'place_order' && call.ok && call.result?.id) {
@@ -203,6 +213,7 @@ function App() {
     })
   }, [rememberOrderContext])
 
+  // save language context after placing an order
   const handleOrderPlaced = useCallback((order) => {
     rememberOrderContext(order.id, {
       chat_sample: recentUserMessages(messages),
@@ -210,11 +221,13 @@ function App() {
     })
   }, [activeChatLang, messages, rememberOrderContext])
 
+  // return to the main application route
   const navigateHome = useCallback(() => {
     window.history.pushState({}, '', '/')
     setPathname('/')
   }, [])
 
+  // refresh cart and order views
   const refreshCartAndOrders = useCallback(async () => {
     const results = await Promise.allSettled([api.getCart(), refreshOrders()])
     if (results[0].status === 'fulfilled') {
@@ -246,24 +259,28 @@ function App() {
   const recentMessages = recentUserMessages(messages)
   const groupRouteMatch = pathname.match(/^\/group\/([^/]+)$/)
 
+  // sync the route when browser navigation changes
   useEffect(() => {
     const handlePopState = () => setPathname(window.location.pathname)
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
+  // hide toast messages after a delay
   useEffect(() => {
     if (!toast) return undefined
     const timer = window.setTimeout(() => setToast(null), 4200)
     return () => window.clearTimeout(timer)
   }, [toast, toastId])
 
+  // hide group lifecycle notices after a delay
   useEffect(() => {
     if (!groupLifecycleNotice) return undefined
     const timer = window.setTimeout(() => setGroupLifecycleNotice(''), 6500)
     return () => window.clearTimeout(timer)
   }, [groupLifecycleNotice])
 
+  // load diet labels for the cart restaurant
   useEffect(() => {
     let active = true
     const restaurantId = cart.restaurant?.id
@@ -283,6 +300,7 @@ function App() {
     return () => { active = false }
   }, [cart.restaurant?.id, notify])
 
+  // load cart, orders, and chat after authentication
   const loadWorkspace = useCallback(async () => {
     const results = await Promise.allSettled([
       api.getCart(),
@@ -304,6 +322,7 @@ function App() {
     }
   }, [notify, refreshOrders])
 
+  // restore the saved workspace on startup
   useEffect(() => {
     let active = true
     async function restoreSession() {
@@ -336,6 +355,7 @@ function App() {
     (order) => !['DELIVERED', 'CANCELLED'].includes(order.status),
   )
 
+  // poll open orders every five seconds
   useEffect(() => {
     if (!profile || !hasActiveOrders) return undefined
     let active = true

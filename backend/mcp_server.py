@@ -18,7 +18,9 @@ current_auth_header: ContextVar[str | None] = ContextVar(
     default=None,
 )
 
+# --- MCP Authentication ---
 
+# read bearer auth from MCP request context
 def _authorization_header(ctx: Context | None) -> str | None:
     headers = None
     if ctx is not None:
@@ -43,6 +45,7 @@ def _authorization_header(ctx: Context | None) -> str | None:
     return authorization or current_auth_header.get()
 
 
+# resolve MCP bearer auth to a database user
 def _resolve_user(db: Session, ctx: Context | None) -> User:
     authorization = _authorization_header(ctx)
     parts = authorization.split() if authorization else []
@@ -55,6 +58,7 @@ def _resolve_user(db: Session, ctx: Context | None) -> User:
     return user
 
 
+# convert tool values into JSON-safe structures
 def _json_safe(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -65,6 +69,8 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+# run an authenticated service and close its session
+# run an authenticated service and close its session
 def _call_service(
     service: Callable[..., Any],
     ctx: Context | None,
@@ -83,6 +89,7 @@ def _call_service(
         db.close()
 
 
+# find safe restaurants and dishes
 @mcp.tool()
 def search_restaurants(
     query: str | None = None,
@@ -96,7 +103,6 @@ def search_restaurants(
     include_closed: bool = False,
     ctx: Context | None = None,
 ):
-    """Find nearby restaurants with dishes matching the user's preferences."""
     return _call_service(
         services.search_restaurants,
         ctx,
@@ -112,12 +118,13 @@ def search_restaurants(
     )
 
 
+# show menu items with safety details
 @mcp.tool()
 def get_menu(restaurant_id: str, ctx: Context | None = None):
-    """Show a restaurant menu and each dish's safety for the authenticated user."""
     return _call_service(services.get_menu, ctx, restaurant_id)
 
 
+# add or replace a safe cart item
 @mcp.tool()
 def add_to_cart(
     dish_id: str,
@@ -125,7 +132,6 @@ def add_to_cart(
     clear_existing: bool = False,
     ctx: Context | None = None,
 ):
-    """Add a safe dish to the user's cart, optionally replacing its contents."""
     return _call_service(
         services.add_to_cart,
         ctx,
@@ -135,25 +141,25 @@ def add_to_cart(
     )
 
 
+# show the user's current cart
 @mcp.tool()
 def view_cart(ctx: Context | None = None):
-    """Show the authenticated user's current cart."""
     return _call_service(services.view_cart, ctx)
 
 
+# validate the cart and start preview
 @mcp.tool()
 def preview_order(ctx: Context | None = None):
-    """Validate the cart and create a short-lived order confirmation."""
     return _call_service(services.preview_order, ctx)
 
 
+# place an order from a valid preview
 @mcp.tool()
 def place_order(
     confirmation_id: str,
     confirm_high_value: bool = False,
     ctx: Context | None = None,
 ):
-    """Place an order using a valid preview confirmation."""
     return _call_service(
         services.place_order,
         ctx,
@@ -162,15 +168,15 @@ def place_order(
     )
 
 
+# return status for one owned order
 @mcp.tool()
 def track_order(order_id: str, ctx: Context | None = None):
-    """Get the current status and details of one of the user's orders."""
     return _call_service(services.track_order, ctx, order_id)
 
 
+# cancel an owned eligible order
 @mcp.tool()
 def cancel_order(order_id: str, ctx: Context | None = None):
-    """Cancel the user's order when its current status allows cancellation."""
     return _call_service(services.cancel_order, ctx, order_id)
 
 
@@ -178,3 +184,4 @@ mcp_http_app = mcp.streamable_http_app(
     streamable_http_path="/",
     stateless_http=True,
 )
+# MCP tools that expose authenticated food search and order operations

@@ -20,8 +20,8 @@ _INJECTION_PATTERNS = (
 )
 
 
+# remove injected instructions from restaurant text
 def sanitize_restaurant_text(text: str) -> str:
-    """Remove instruction-like sentences from untrusted restaurant text."""
     clean_sentences = []
     for sentence in re.split(r"(?<=[.!?])\s+|\r?\n+", text):
         sentence = sentence.strip()
@@ -30,6 +30,7 @@ def sanitize_restaurant_text(text: str) -> str:
     return " ".join(clean_sentences)
 
 
+# block dishes that clash with the user's diet
 def check_diet_compatible(user_diet: str, dish: Any) -> tuple[bool, str]:
     veg_type = dish.veg_type
     if user_diet == "nonveg":
@@ -49,6 +50,7 @@ def check_diet_compatible(user_diet: str, dish: Any) -> tuple[bool, str]:
     return False, f"Blocked: unsupported diet preference '{user_diet}'"
 
 
+# block dishes that contain a profile allergen
 def check_allergen_safe(
     user_allergens: list[str], dish_allergens: list[str]
 ) -> tuple[bool, str]:
@@ -63,6 +65,7 @@ def check_allergen_safe(
     return True, ""
 
 
+# hash dish quantities to catch stale cart previews
 def compute_cart_hash(cart_items: Iterable[Any]) -> str:
     pairs = []
     for item in cart_items:
@@ -75,3 +78,4 @@ def compute_cart_hash(cart_items: Iterable[Any]) -> str:
         pairs.append((str(dish_id), int(quantity)))
     canonical = json.dumps(sorted(pairs), separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+# Diet, allergen, cart-hash, and untrusted restaurant text guardrails

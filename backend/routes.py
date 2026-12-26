@@ -56,7 +56,9 @@ class OrderStatusSpeechRequest(BaseModel):
 
 MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 
+# --- Stream Authentication ---
 
+# accept bearer auth for order streams
 def _get_stream_user(
     authorization: str | None = Header(default=None),
     token: str | None = Query(default=None),
@@ -70,6 +72,7 @@ def _get_stream_user(
     )
 
 
+# search safe restaurants and dishes
 @router.get("/restaurants")
 def restaurants(
     query: str | None = None,
@@ -99,6 +102,7 @@ def restaurants(
     )
 
 
+# show a restaurant menu for the user
 @router.get("/restaurants/{restaurant_id}/menu")
 def restaurant_menu(
     restaurant_id: str,
@@ -108,6 +112,7 @@ def restaurant_menu(
     return get_menu(db, user, restaurant_id)
 
 
+# return the user's current cart
 @router.get("/cart")
 def cart(
     user: User = Depends(get_current_user),
@@ -116,6 +121,7 @@ def cart(
     return view_cart(db, user)
 
 
+# add or replace a cart item
 @router.post("/cart/items")
 def add_cart_item(
     payload: AddCartItemRequest,
@@ -131,6 +137,7 @@ def add_cart_item(
     )
 
 
+# clear the user's cart
 @router.delete("/cart")
 def delete_cart(
     user: User = Depends(get_current_user),
@@ -139,6 +146,7 @@ def delete_cart(
     return clear_cart(db, user)
 
 
+# validate the cart and preview an order
 @router.post("/orders/preview")
 def order_preview(
     user: User = Depends(get_current_user),
@@ -147,6 +155,7 @@ def order_preview(
     return preview_order(db, user)
 
 
+# place an order from a preview
 @router.post("/orders")
 def order(
     payload: PlaceOrderRequest,
@@ -161,6 +170,7 @@ def order(
     )
 
 
+# list the user's orders
 @router.get("/orders")
 def orders(
     user: User = Depends(get_current_user),
@@ -169,6 +179,7 @@ def orders(
     return list_orders(db, user)
 
 
+# return status for one owned order
 @router.get("/orders/{order_id}")
 def order_status(
     order_id: str,
@@ -178,6 +189,7 @@ def order_status(
     return track_order(db, user, order_id)
 
 
+# generate spoken text for order status
 @router.post("/orders/{order_id}/status-speech")
 def order_status_speech(
     order_id: str,
@@ -210,6 +222,7 @@ def order_status_speech(
     }
 
 
+# cancel one eligible owned order
 @router.post("/orders/{order_id}/cancel")
 def cancel(
     order_id: str,
@@ -219,6 +232,7 @@ def cancel(
     return cancel_order(db, user, order_id)
 
 
+# send a text turn to Genie
 @router.post("/chat")
 def chat(
     payload: ChatRequest,
@@ -230,6 +244,7 @@ def chat(
     return agent.run_genie_chat(db, user, payload.message)
 
 
+# transcribe and send a voice turn
 @router.post("/chat/voice")
 def voice_chat(
     payload: VoiceChatRequest,
@@ -271,6 +286,7 @@ def voice_chat(
     }
 
 
+# return saved chat history
 @router.get("/chat/history")
 def chat_history(
     user: User = Depends(get_current_user),
@@ -279,6 +295,7 @@ def chat_history(
     return agent.get_chat_history(db, user)
 
 
+# delete saved chat history
 @router.delete("/chat/history")
 def delete_chat_history(
     user: User = Depends(get_current_user),
@@ -287,6 +304,7 @@ def delete_chat_history(
     return agent.clear_chat_history(db, user)
 
 
+# stream live status for one order
 @router.get("/orders/{order_id}/stream")
 def order_stream(
     order_id: str,
@@ -320,3 +338,4 @@ def order_stream(
                 ) + "\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+# REST routes for restaurants, carts, chat, orders, and streaming updates

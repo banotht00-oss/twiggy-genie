@@ -11,10 +11,12 @@ import {
 import { ALLERGEN_OPTIONS, CITY_OPTIONS, DIET_OPTIONS } from '../constants'
 import './Navbar.css'
 
+// render navigation and profile preferences
 function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const [draft, setDraft] = useState(null)
 
+  // copy profile values into the preference draft
   function openPreferences() {
     setDraft({
       name: profile.name,
@@ -27,6 +29,7 @@ function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
     setPreferencesOpen(true)
   }
 
+  // toggle one allergen in the preference draft
   function toggleAllergen(allergen) {
     setDraft((current) => ({
       ...current,
@@ -36,6 +39,7 @@ function Navbar({ profile, onSignOut, onProfileSave, savingProfile }) {
     }))
   }
 
+  // submit edited profile preferences
   function savePreferences(event) {
     event.preventDefault()
     const payload = {

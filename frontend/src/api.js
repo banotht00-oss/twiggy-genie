@@ -1,5 +1,6 @@
 const API_ROOT = '/api'
 
+// Send an API request with stored bearer auth and JSON handling
 async function request(path, options = {}) {
   const { skipStoredToken = false, ...fetchOptions } = options
   const token = window.localStorage.getItem('twiggy_token')
@@ -33,6 +34,7 @@ async function request(path, options = {}) {
   return body
 }
 
+// build a JSON fetch request
 function jsonRequest(method, body) {
   return {
     method,
@@ -40,6 +42,7 @@ function jsonRequest(method, body) {
   }
 }
 
+// build host or guest group auth headers
 function groupAuthHeaders(auth = {}) {
   const headers = new Headers()
   if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`)
@@ -47,6 +50,7 @@ function groupAuthHeaders(auth = {}) {
   return headers
 }
 
+// build a group API request
 function groupRequest(method, payload, auth) {
   return {
     ...jsonRequest(method, payload),
@@ -167,3 +171,4 @@ export const api = {
   confirmGroupOrder: (shareCode, payload, token) =>
     request(`/group-orders/${encodeURIComponent(shareCode)}/confirm`, groupRequest('POST', payload, { token })),
 }
+// Shared REST and group-order API helpers for the React frontend

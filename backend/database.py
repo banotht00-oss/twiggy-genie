@@ -7,6 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from backend.config import DATABASE_URL
 
 
+# --- Database Session ---
 class Base(DeclarativeBase):
     pass
 
@@ -19,6 +20,7 @@ SessionLocal = sessionmaker(
 )
 
 
+# provide one database session per request
 def get_db() -> Iterator[Session]:
     db = SessionLocal()
     try:
@@ -27,6 +29,7 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+# add phone storage to older database schemas
 def ensure_user_phone_column() -> None:
     with engine.begin() as connection:
         inspector = inspect(connection)
@@ -67,6 +70,7 @@ def ensure_user_phone_column() -> None:
         )
 
 
+# add cancellation reason to older database schemas
 def ensure_group_order_cancel_reason_column() -> None:
     with engine.begin() as connection:
         inspector = inspect(connection)
@@ -99,3 +103,4 @@ def ensure_group_order_cancel_reason_column() -> None:
                 "Group-order cancellation-reason migration is not supported "
                 "for this database."
             )
+# SQLAlchemy engine, session factory, and database compatibility migrations

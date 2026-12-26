@@ -14,6 +14,7 @@ from backend.database import SessionLocal
 from backend.models import PasswordResetToken, User
 
 
+# install a fake Gemini client with one audio response
 def _mock_gemini(
     monkeypatch: pytest.MonkeyPatch,
     result: dict[str, object],
@@ -29,6 +30,7 @@ def _mock_gemini(
     return client
 
 
+# send a fake voice-fill payload through the auth endpoint
 def _voice_fill(
     client: TestClient,
     *,
@@ -90,6 +92,7 @@ def _voice_fill(
         ),
     ],
 )
+# verify voice values normalize for form fields
 def test_voice_fill_normalizes_multilingual_field_values(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -121,6 +124,7 @@ def test_voice_fill_normalizes_multilingual_field_values(
     }
 
 
+# verify voice filling returns speech metadata
 def test_voice_fill_returns_gemini_confirmation_and_locale(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -146,6 +150,7 @@ def test_voice_fill_returns_gemini_confirmation_and_locale(
     assert response.json()["confirmation_speech"] == "మీ నగరం హైదరాబాద్‌గా నమోదు చేయబడింది"
 
 
+# verify less-common language tags remain accepted
 def test_voice_fill_accepts_unlisted_bcp47_language(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -171,6 +176,7 @@ def test_voice_fill_accepts_unlisted_bcp47_language(
     assert response.json()["confirmation_speech"] == "കൊച്ചി എന്ന് രേഖപ്പെടുത്തി"
 
 
+# create a test user with normalized phone and password
 def _create_user(
     client: TestClient,
     *,
@@ -192,10 +198,12 @@ def _create_user(
     return email, password
 
 
+# generate a unique phone number for reset tests
 def _unique_phone() -> str:
     return f"9{uuid4().int % 1_000_000_000:09d}"
 
 
+# disable external providers for reset demo mode
 def _use_demo_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in (
         "RESEND_API_KEY",
@@ -207,6 +215,7 @@ def _use_demo_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_ENV", "test")
 
 
+# request a password reset for an account
 def _request_reset(
     client: TestClient,
     identifier: str,
@@ -218,6 +227,7 @@ def _request_reset(
     )
 
 
+# submit a reset code and replacement password
 def _reset_password(
     client: TestClient,
     identifier: str,
@@ -234,6 +244,7 @@ def _reset_password(
     )
 
 
+# verify demo reset replaces the old password
 def test_forgot_password_demo_code_resets_password_and_invalidates_old_password(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -260,6 +271,7 @@ def test_forgot_password_demo_code_resets_password_and_invalidates_old_password(
     ).status_code == 401
 
 
+# verify invalid and reused reset codes are rejected
 def test_invalid_and_reused_reset_codes_are_rejected(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -276,6 +288,7 @@ def test_invalid_and_reused_reset_codes_are_rejected(
     assert _reset_password(client, email, code).status_code == 400
 
 
+# verify SMS reset uses the normalized phone
 def test_sms_reset_uses_registered_normalized_phone(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -302,6 +315,7 @@ def test_sms_reset_uses_registered_normalized_phone(
     ).status_code == 200
 
 
+# verify five wrong codes lock the reset token
 def test_reset_code_locks_after_five_incorrect_attempts(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -316,6 +330,7 @@ def test_reset_code_locks_after_five_incorrect_attempts(
     assert _reset_password(client, email, code).status_code == 400
 
 
+# verify expired reset codes cannot change passwords
 def test_expired_reset_code_is_rejected(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

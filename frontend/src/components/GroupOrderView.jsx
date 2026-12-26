@@ -19,10 +19,12 @@ import { api } from '../api'
 import { ALLERGEN_OPTIONS, DIET_OPTIONS } from '../constants'
 import './GroupOrderView.css'
 
+// format shared-cart rupee amounts
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`
 }
 
+// convert group voice search audio to base64
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -35,10 +37,12 @@ function blobToBase64(blob) {
   })
 }
 
+// clean safety labels in menu reasons
 function withoutBlockedPrefix(reason) {
   return typeof reason === 'string' ? reason.replace(/^(?:\s*blocked:\s*)+/i, '') : ''
 }
 
+// manage live group cart and checkout
 function GroupOrderView({ shareCode, authToken, onBackHome, onGroupOrderPlaced }) {
   const storageKey = `twiggy_group_token_${shareCode}`
   const [guestToken, setGuestToken] = useState(() => {
@@ -78,6 +82,7 @@ function GroupOrderView({ shareCode, authToken, onBackHome, onGroupOrderPlaced }
     (participant) => participant.id === group?.viewer?.participant_id,
   )
 
+  // load the group snapshot and participant preferences
   useEffect(() => {
     let active = true
     setLoading(true)
@@ -103,6 +108,7 @@ function GroupOrderView({ shareCode, authToken, onBackHome, onGroupOrderPlaced }
     return () => { active = false }
   }, [authToken, guestToken, shareCode])
 
+  // poll the live group session every four seconds
   useEffect(() => {
     if (!group || group.status === 'CANCELLED') return undefined
     let active = true
@@ -121,6 +127,7 @@ function GroupOrderView({ shareCode, authToken, onBackHome, onGroupOrderPlaced }
     }
   }, [authToken, guestToken, group?.status, shareCode])
 
+  // stop voice recording on group view cleanup
   useEffect(() => () => {
     voiceSessionRef.current += 1
     const recorder = recorderRef.current

@@ -1,12 +1,14 @@
 const SPEECH_VOLUME_KEY = 'twiggy_tts_volume'
 const DEFAULT_SPEECH_VOLUME = 0.72
 
+// Limit speech volume to a safe playback range
 export function clampSpeechVolume(value) {
   const volume = Number(value)
   if (!Number.isFinite(volume)) return DEFAULT_SPEECH_VOLUME
   return Math.min(1, Math.max(0.2, volume))
 }
 
+// restore saved speech volume
 export function getSavedSpeechVolume() {
   if (typeof window === 'undefined') return DEFAULT_SPEECH_VOLUME
   try {
@@ -19,6 +21,7 @@ export function getSavedSpeechVolume() {
   }
 }
 
+// detect an Indian script in text
 export function scriptLanguage(text) {
   const scriptRanges = [
     { expression: /[\u0C00-\u0C7F]/g, language: 'te-IN' },
@@ -35,6 +38,7 @@ export function scriptLanguage(text) {
   return detectedScript.language
 }
 
+// normalize a BCP-47 language tag
 export function normalizeSpeechLanguage(language) {
   if (typeof language !== 'string') return null
   const tag = language.trim()
@@ -52,6 +56,7 @@ export function normalizeSpeechLanguage(language) {
   }).join('-')
 }
 
+// speak text with the matching browser voice
 export function speakText(text, speechLang, options = {}) {
   if (
     typeof window === 'undefined'
@@ -94,3 +99,4 @@ export function speakText(text, speechLang, options = {}) {
   synthesis.speak(utterance)
   return true
 }
+// Browser speech settings, language detection, and text-to-speech playback

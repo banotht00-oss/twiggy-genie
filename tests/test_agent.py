@@ -11,6 +11,7 @@ from backend.models import Dish, Restaurant
 from backend.agent import MAX_TOOL_STEPS, resolve_turn_language
 
 
+# create a disposable evaluation user and token
 def _eval_token(
     client: TestClient,
     *,
@@ -29,10 +30,12 @@ def _eval_token(
     return response.json()["token"]
 
 
+# build bearer headers for API tests
 def _headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+# build a fake Gemini function call
 def _tool_response(name: str, args: dict[str, Any]) -> SimpleNamespace:
     function_call = SimpleNamespace(name=name, args=args)
     part = SimpleNamespace(function_call=function_call, text=None)
@@ -43,6 +46,7 @@ def _tool_response(name: str, args: dict[str, Any]) -> SimpleNamespace:
     )
 
 
+# build a fake Gemini text response
 def _text_response(text: str) -> SimpleNamespace:
     part = SimpleNamespace(function_call=None, text=text)
     content = SimpleNamespace(parts=[part])
@@ -52,6 +56,7 @@ def _text_response(text: str) -> SimpleNamespace:
     )
 
 
+# fake Gemini model responses for chat tests
 class _FakeModels:
     def __init__(self, responses: list[SimpleNamespace]):
         self.responses = list(responses)
@@ -64,11 +69,13 @@ class _FakeModels:
         return self.responses.pop(0)
 
 
+# provide the fake model interface to the agent
 class _FakeClient:
     def __init__(self, responses: list[SimpleNamespace]):
         self.models = _FakeModels(responses)
 
 
+# install a sequence of fake Gemini responses
 def _mock_gemini(
     monkeypatch: pytest.MonkeyPatch,
     responses: list[SimpleNamespace],
@@ -85,6 +92,7 @@ def _mock_gemini(
     return client
 
 
+# find a vegetarian dish for the test profile
 def _safe_dish_id() -> str:
     with SessionLocal() as db:
         rows = db.execute(
@@ -99,6 +107,7 @@ def _safe_dish_id() -> str:
     pytest.fail("No open vegetarian dish without allergens is available")
 
 
+# find a dish containing the test allergen
 def _peanut_dish_id() -> str:
     with SessionLocal() as db:
         rows = db.execute(
@@ -115,6 +124,7 @@ def _peanut_dish_id() -> str:
     pytest.fail("No open peanut dish is available")
 
 
+# verify missing Gemini keys return service unavailable
 def test_missing_api_key_returns_service_unavailable(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -133,6 +143,7 @@ def test_missing_api_key_returns_service_unavailable(
     assert response.json()["detail"] == "GEMINI_API_KEY is not configured in .env"
 
 
+# verify safe chat can search, add, and preview
 def test_multi_step_tool_calls_return_trace_and_updated_cart(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -183,6 +194,7 @@ def test_multi_step_tool_calls_return_trace_and_updated_cart(
     )
 
 
+# verify guardrail errors keep the cart empty
 def test_guardrail_error_is_returned_to_gemini_and_cart_stays_empty(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -213,6 +225,7 @@ def test_guardrail_error_is_returned_to_gemini_and_cart_stays_empty(
     assert body["cart"]["items"] == []
 
 
+# verify chat stops at the tool-step limit
 def test_tool_loop_stops_at_maximum_steps(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -234,6 +247,7 @@ def test_tool_loop_stops_at_maximum_steps(
     assert len(response.json()["tool_calls"]) == MAX_TOOL_STEPS
 
 
+# verify chat history stays isolated by user
 def test_chat_history_and_delete_are_isolated_between_users(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -271,6 +285,7 @@ def test_chat_history_and_delete_are_isolated_between_users(
     ]
 
 
+# verify blank chat messages are rejected
 def test_blank_chat_message_is_rejected(client: TestClient):
     token = _eval_token(client)
 
@@ -283,6 +298,7 @@ def test_blank_chat_message_is_rejected(client: TestClient):
     assert response.status_code == 400
 
 
+# verify English overrides earlier Telugu history
 def test_english_turn_rewrites_language_leaked_from_telugu_history(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -328,6 +344,7 @@ def test_english_turn_rewrites_language_leaked_from_telugu_history(
     assert "English (en-IN)" in rewrite_instruction
 
 
+# verify Bengali overrides earlier Telugu history
 def test_bengali_turn_rewrites_telugu_reply_after_telugu_history(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -364,6 +381,7 @@ def test_bengali_turn_rewrites_telugu_reply_after_telugu_history(
     ].system_instruction
 
 
+# verify mixed scripts resolve to one language
 def test_mixed_script_turn_resolves_to_one_language(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

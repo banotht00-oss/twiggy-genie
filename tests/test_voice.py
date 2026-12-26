@@ -12,6 +12,7 @@ from backend.database import SessionLocal
 from backend.models import Dish, Restaurant
 
 
+# create a disposable evaluation voice-test user
 def _eval_token(client: TestClient) -> str:
     response = client.post(
         "/api/eval/token",
@@ -21,6 +22,7 @@ def _eval_token(client: TestClient) -> str:
     return response.json()["token"]
 
 
+# find a vegetarian dish safe for voice chat tests
 def _safe_dish_id() -> str:
     with SessionLocal() as db:
         rows = db.execute(
@@ -35,6 +37,7 @@ def _safe_dish_id() -> str:
     pytest.fail("No open vegetarian dish without allergens is available")
 
 
+# create a test order through the public API
 def _create_order(client: TestClient, token: str) -> dict[str, Any]:
     headers = {"Authorization": f"Bearer {token}"}
     added = client.post(
@@ -54,6 +57,7 @@ def _create_order(client: TestClient, token: str) -> dict[str, Any]:
     return placed.json()
 
 
+# build a fake Gemini voice-chat tool call
 def _tool_response(name: str, args: dict[str, Any]) -> SimpleNamespace:
     function_call = SimpleNamespace(name=name, args=args)
     part = SimpleNamespace(function_call=function_call, text=None)
@@ -65,6 +69,7 @@ def _tool_response(name: str, args: dict[str, Any]) -> SimpleNamespace:
     )
 
 
+# build a fake Gemini voice-chat text response
 def _text_response(text: str) -> SimpleNamespace:
     part = SimpleNamespace(function_call=None, text=text)
     return SimpleNamespace(
@@ -73,6 +78,7 @@ def _text_response(text: str) -> SimpleNamespace:
     )
 
 
+# fake Gemini model responses for voice chat tests
 class _FakeModels:
     def __init__(self, responses: list[SimpleNamespace]):
         self.responses = list(responses)
@@ -83,6 +89,7 @@ class _FakeModels:
         return self.responses.pop(0)
 
 
+# install fake voice and chat responses for one test
 def _mock_gemini(
     monkeypatch: pytest.MonkeyPatch,
     responses: list[SimpleNamespace],
@@ -94,6 +101,7 @@ def _mock_gemini(
     return client
 
 
+# verify code-switched voice chat updates safely
 def test_voice_chat_transcribes_code_switch_and_updates_cart(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -138,6 +146,7 @@ def test_voice_chat_transcribes_code_switch_and_updates_cart(
     ].system_instruction
 
 
+# verify transcript keeps its native script
 def test_voice_chat_preserves_single_language_transcript_in_native_script(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -169,6 +178,7 @@ def test_voice_chat_preserves_single_language_transcript_in_native_script(
     assert fake_client.models.calls[1]["contents"][-1].parts[0].text.endswith(transcript)
 
 
+# verify replies stay in detected Kannada script
 def test_voice_chat_rewrites_non_kannada_reply_to_native_kannada_script(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -209,6 +219,7 @@ def test_voice_chat_rewrites_non_kannada_reply_to_native_kannada_script(
     ].system_instruction
 
 
+# verify dynamic BCP-47 tags remain supported
 def test_voice_transcription_accepts_unlisted_bcp47_language(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -226,6 +237,7 @@ def test_voice_transcription_accepts_unlisted_bcp47_language(
     }
 
 
+# verify resolved languages reuse status speech cache
 def test_order_status_speech_cache_uses_resolved_language(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -270,6 +282,7 @@ def test_order_status_speech_cache_uses_resolved_language(
         ),
     ],
 )
+# verify empty and oversized voice audio are rejected
 def test_voice_chat_rejects_empty_or_oversized_audio(
     client: TestClient,
     audio_base64: str,
@@ -286,6 +299,7 @@ def test_voice_chat_rejects_empty_or_oversized_audio(
     assert response.status_code == expected_status
 
 
+# verify voice chat requires authentication
 def test_voice_chat_requires_authentication(client: TestClient):
     response = client.post(
         "/api/chat/voice",
@@ -302,6 +316,7 @@ def test_voice_chat_requires_authentication(client: TestClient):
         ("es-ES", "Spanish", "Tu pedido ha sido realizado.", ["¿Dónde está mi pedido?"]),
     ],
 )
+# verify status speech supports dynamic languages
 def test_order_status_speech_supports_dynamic_languages(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -346,6 +361,7 @@ def test_order_status_speech_supports_dynamic_languages(
     assert body["language_name"] == language_name
 
 
+# verify status speech hides another user's order
 def test_order_status_speech_hides_another_users_order(client: TestClient):
     owner_token = _eval_token(client)
     other_user_token = _eval_token(client)
@@ -360,6 +376,7 @@ def test_order_status_speech_hides_another_users_order(client: TestClient):
     assert response.status_code == 404
 
 
+# verify status speech requires authentication
 def test_order_status_speech_requires_authentication(client: TestClient):
     response = client.post(
         "/api/orders/not-a-real-order/status-speech",

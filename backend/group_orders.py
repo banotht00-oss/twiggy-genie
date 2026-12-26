@@ -34,6 +34,7 @@ router = APIRouter(prefix="/api/group-orders")
 VALID_DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 MAX_GROUP_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 
+# --- Request Models ---
 
 class CreateGroupOrderRequest(BaseModel):
     restaurant_id: str | int | None = None
@@ -79,11 +80,14 @@ class ConfirmGroupOrderRequest(BaseModel):
 class CancelGroupOrderRequest(BaseModel):
     reason: str | None = None
 
+# --- Shared Session Helpers ---
 
+# get a timezone-aware UTC timestamp
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# normalize diet names before saving
 def _normalize_diet(diet: str) -> str:
     value = diet.strip().casefold()
     aliases = {
@@ -98,6 +102,7 @@ def _normalize_diet(diet: str) -> str:
     return value
 
 
+# generate an unused group share code
 def _new_share_code(db: Session) -> str:
     while True:
         code = secrets.token_urlsafe(6)
@@ -109,6 +114,7 @@ def _new_share_code(db: Session) -> str:
             return code
 
 
+# resolve a host from bearer auth
 def _get_host(
     authorization: str | None,
     db: Session,
@@ -116,6 +122,7 @@ def _get_host(
     return get_current_user(authorization=authorization, db=db)
 
 
+# require the session host for a mutation
 def _host_from_session(
     session: GroupOrderSession,
     authorization: str | None,
@@ -129,6 +136,7 @@ def _host_from_session(
     return user
 
 
+# find one shared group session
 def _find_session(db: Session, share_code: str) -> GroupOrderSession:
     session = db.scalar(
         select(GroupOrderSession).where(
@@ -140,6 +148,7 @@ def _find_session(db: Session, share_code: str) -> GroupOrderSession:
     return session
 
 
+# resolve host or guest caller identity
 def _get_group_caller(
     db: Session,
     session: GroupOrderSession,
@@ -171,6 +180,7 @@ def _get_group_caller(
     return None, None
 
 
+# require an open session and valid caller
 def _require_mutation_caller(
     db: Session,
     session: GroupOrderSession,
@@ -187,12 +197,14 @@ def _require_mutation_caller(
     return user, participant
 
 
+# invalidate a preview after a cart change
 def _invalidate_confirmation(session: GroupOrderSession) -> None:
     session.confirmation_id = None
     session.confirmation_hash = None
     session.updated_at = _utc_now()
 
 
+# calculate one participant's subtotal
 def _participant_subtotal(
     db: Session,
     session: GroupOrderSession,
@@ -211,6 +223,7 @@ def _participant_subtotal(
     return total
 
 
+# block dishes outside participant preferences
 def _enforce_diet_and_allergens(
     participant: GroupParticipant,
     dish: Dish,
@@ -223,6 +236,7 @@ def _enforce_diet_and_allergens(
         raise HTTPException(status_code=400, detail=reason)
 
 
+# enforce a participant's spending limit
 def _enforce_budget(
     participant: GroupParticipant,
     projected_subtotal: float,
@@ -234,6 +248,7 @@ def _enforce_budget(
         )
 
 
+# hash the group cart for stale-check protection
 def _group_cart_hash(db: Session, session: GroupOrderSession) -> str:
     pairs: list[list[object]] = []
     items = db.scalars(
@@ -249,6 +264,7 @@ def _group_cart_hash(db: Session, session: GroupOrderSession) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+# build one participant's live cart snapshot
 def _participant_snapshot(db: Session, session: GroupOrderSession, participant: GroupParticipant) -> dict[str, object]:
     items = db.scalars(
         select(GroupCartItem)
@@ -287,6 +303,7 @@ def _participant_snapshot(db: Session, session: GroupOrderSession, participant: 
     }
 
 
+# build the full live group session snapshot
 def _session_snapshot(
     db: Session,
     session: GroupOrderSession,
@@ -386,6 +403,7 @@ def _session_snapshot(
     return payload
 
 
+# start a group order and optional cart carry-over
 @router.post("")
 def create_group_order(
     payload: CreateGroupOrderRequest,
@@ -483,6 +501,7 @@ def create_group_order(
     }
 
 
+# find the host's active group session
 @router.get("/active")
 def active_group_order(
     authorization: str | None = Header(default=None),
@@ -503,6 +522,7 @@ def active_group_order(
     return {"session": _session_snapshot(db, session, authorization=authorization)}
 
 
+# list the host's completed group sessions
 @router.get("/history")
 def group_order_history(
     authorization: str | None = Header(default=None),
@@ -555,6 +575,7 @@ def group_order_history(
     return history
 
 
+# return a live group session snapshot
 @router.get("/{share_code}")
 def get_group_order(
     share_code: str,
@@ -571,6 +592,7 @@ def get_group_order(
     )
 
 
+# interpret voice search for the group menu
 @router.post("/{share_code}/voice-search")
 def group_voice_search(
     share_code: str,
@@ -617,6 +639,7 @@ def group_voice_search(
     )
 
 
+# join an open group session as guest
 @router.post("/{share_code}/join")
 def join_group_order(
     share_code: str,
@@ -658,6 +681,7 @@ def join_group_order(
     }
 
 
+# update one participant's preferences
 @router.patch("/{share_code}/preferences")
 def update_group_preferences(
     share_code: str,
@@ -722,6 +746,7 @@ def update_group_preferences(
     )
 
 
+# add a dish to one participant's cart
 @router.post("/{share_code}/items")
 def add_group_item(
     share_code: str,
@@ -789,6 +814,7 @@ def add_group_item(
     )
 
 
+# change or remove a participant's cart item
 @router.patch("/{share_code}/items/{item_id}")
 def update_group_item(
     share_code: str,
@@ -837,6 +863,7 @@ def update_group_item(
     )
 
 
+# delete one participant's group cart item
 @router.delete("/{share_code}/items/{item_id}")
 def delete_group_item(
     share_code: str,
@@ -865,6 +892,7 @@ def delete_group_item(
     )
 
 
+# lock or reopen the shared group cart
 @router.post("/{share_code}/lock")
 def lock_group_order(
     share_code: str,
@@ -882,6 +910,7 @@ def lock_group_order(
     return _session_snapshot(db, session, authorization=authorization)
 
 
+# cancel the group order as host
 @router.post("/{share_code}/cancel")
 def cancel_group_order(
     share_code: str,
@@ -905,6 +934,7 @@ def cancel_group_order(
     return _session_snapshot(db, session, authorization=authorization)
 
 
+# preview split totals for the group
 @router.post("/{share_code}/preview")
 def preview_group_order(
     share_code: str,
@@ -976,6 +1006,7 @@ def preview_group_order(
     }
 
 
+# confirm and place the shared order
 @router.post("/{share_code}/confirm")
 def confirm_group_order(
     share_code: str,
@@ -1116,3 +1147,4 @@ def confirm_group_order(
         "grand_total": grand_total,
     }
 
+# Shared group-order sessions, participant carts, locking, and checkout

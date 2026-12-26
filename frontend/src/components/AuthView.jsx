@@ -16,6 +16,7 @@ import { ALLERGEN_OPTIONS, CITY_OPTIONS, DIET_OPTIONS } from '../constants'
 import { clampSpeechVolume, getSavedSpeechVolume, speakText } from '../speech'
 import './AuthView.css'
 
+// convert a recorded audio blob to base64
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -28,6 +29,7 @@ function blobToBase64(blob) {
   })
 }
 
+// render a microphone button for form fields
 function VoiceFieldButton({
   id,
   fieldName,
@@ -88,6 +90,7 @@ function VoiceFieldButton({
     clearActiveField()
   }, [clearActiveField, clearRecordingTimer, releaseTracks])
 
+  // cancel recording if another voice field opens
   useEffect(() => {
     if (
       activeMic !== id
@@ -99,6 +102,7 @@ function VoiceFieldButton({
     }
   }, [activeMic, activeMicRef, cancelRecording, id, listening])
 
+  // stop recording and release microphone tracks
   useEffect(() => () => {
     sessionRef.current += 1
     finishingRef.current = false
@@ -319,6 +323,7 @@ const initialForm = {
   budget: 500,
 }
 
+// manage signup, login, and password reset
 function AuthView({ onAuthenticate, busy, error }) {
   const [mode, setMode] = useState('login')
   const [form, setForm] = useState(initialForm)
@@ -339,14 +344,15 @@ function AuthView({ onAuthenticate, busy, error }) {
   const speechSettingsRef = useRef({ speechVolume, speechMuted })
   speechSettingsRef.current = { speechVolume, speechMuted }
 
+  // persist speech volume for future confirmations
   useEffect(() => {
     try {
       window.localStorage.setItem('twiggy_tts_volume', String(speechVolume))
     } catch {
-      // Local storage may be unavailable in private browsing contexts.
     }
   }, [speechVolume])
 
+  // cancel speech synthesis on auth view cleanup
   useEffect(() => () => {
     speechEpochRef.current += 1
     window.speechSynthesis?.cancel()

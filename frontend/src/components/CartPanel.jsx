@@ -19,16 +19,19 @@ import { api } from '../api'
 import { speakText } from '../speech'
 import './CartPanel.css'
 
+// format rupee amounts for display
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN')}`
 }
 
+// format an order timestamp
 function timestamp(value) {
   if (!value) return ''
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-IN')
 }
 
+// manage cart, previews, live status, and history
 function CartPanel({ cart, dishTypes, orders, groupOrderHistory = [], restaurantNames, activeChatLang, orderLangContext, recentUserMessages, onCartChange, onOrdersRefresh, onOrderPlaced, onGroupOrderFinished, groupLifecycleNotice, onDismissGroupLifecycleNotice, ordersTabRequest, onError, drawerOpen, onDrawerOpenChange, profile, initialTab = 'cart' }) {
   const [activeTab, setActiveTab] = useState(initialTab)
   const [loadingAction, setLoadingAction] = useState('')
@@ -87,15 +90,18 @@ function CartPanel({ cart, dishTypes, orders, groupOrderHistory = [], restaurant
     new Date(second.createdAt || 0).getTime() - new Date(first.createdAt || 0).getTime()
   ))
 
+  // reset preview whenever the cart changes
   useEffect(() => {
     setPreview(null)
     setHighValueConfirmed(false)
   }, [cart])
 
+  // open the orders tab on request
   useEffect(() => {
     if (ordersTabRequest > 0) setActiveTab('orders')
   }, [ordersTabRequest])
 
+  // restore the host's active group order
   useEffect(() => {
     let active = true
     api.getActiveGroupOrder(hostToken).then((result) => {
@@ -116,6 +122,7 @@ function CartPanel({ cart, dishTypes, orders, groupOrderHistory = [], restaurant
     return () => { active = false }
   }, [hostToken, onError])
 
+  // poll the active group cart every four seconds
   useEffect(() => {
     if (!groupOrder || !['OPEN', 'LOCKED'].includes(groupOrder.status)) return undefined
     let active = true
@@ -150,12 +157,14 @@ function CartPanel({ cart, dishTypes, orders, groupOrderHistory = [], restaurant
     setLoadingSpeechOrderId(null)
   }, [])
 
+  // stop order speech outside the orders tab
   useEffect(() => {
     if (activeTab !== 'orders' && speakingOrderIdRef.current !== null) {
       cancelOrderSpeech()
     }
   }, [activeTab, cancelOrderSpeech])
 
+  // cancel order speech on cart panel cleanup
   useEffect(() => () => {
     speechSessionRef.current += 1
     speakingOrderIdRef.current = null

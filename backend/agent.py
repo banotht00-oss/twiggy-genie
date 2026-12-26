@@ -70,7 +70,9 @@ _LANGUAGE_NAMES_BY_PRIMARY = {
     "zh": "Chinese",
 }
 
+# --- Gemini Schema Helpers ---
 
+# build a Gemini object schema
 def _schema(
     properties: dict[str, types.Schema] | None = None,
     required: list[str] | None = None,
@@ -82,6 +84,7 @@ def _schema(
     )
 
 
+# build a Gemini typed property
 def _property(schema_type: types.Type) -> types.Schema:
     return types.Schema(type=schema_type)
 
@@ -165,6 +168,7 @@ _FUNCTION_DECLARATIONS = [
 _TOOLS = [types.Tool(function_declarations=_FUNCTION_DECLARATIONS)]
 
 
+# build Genie instructions for one user
 def _build_system_prompt(user: User) -> str:
     profile = {
         "name": user.name,
@@ -216,10 +220,12 @@ def _build_system_prompt(user: User) -> str:
     )
 
 
+# create a Gemini API client
 def _create_gemini_client(api_key: str) -> genai.Client:
     return genai.Client(api_key=api_key)
 
 
+# normalize a BCP-47 speech tag
 def _normalize_bcp47(value: object) -> str | None:
     if not isinstance(value, str):
         return None
@@ -240,6 +246,7 @@ def _normalize_bcp47(value: object) -> str | None:
     return "-".join(normalized)
 
 
+# validate a language display name
 def _clean_language_name(value: object) -> str | None:
     if not isinstance(value, str):
         return None
@@ -251,11 +258,13 @@ def _clean_language_name(value: object) -> str | None:
     return name
 
 
+# map a language tag to a name
 def _language_name_for_tag(speech_lang: str) -> str:
     primary = speech_lang.split("-", maxsplit=1)[0].lower()
     return _LANGUAGE_NAMES_BY_PRIMARY.get(primary, speech_lang)
 
 
+# detect a dominant Indian script
 def _script_language(text: str) -> tuple[str, str] | None:
     script_counts = [
         (len(pattern.findall(text)), speech_lang, language_name)
@@ -269,6 +278,7 @@ def _script_language(text: str) -> tuple[str, str] | None:
     return (speech_lang, language_name) if count else None
 
 
+# resolve language for the newest turn
 def resolve_turn_language(
     user_text: str,
     speech_lang: str | None = None,
@@ -286,6 +296,7 @@ def resolve_turn_language(
     return detected if detected else (None, None)
 
 
+# transcribe speech in the user's language
 def transcribe_multilingual_audio(
     audio_bytes: bytes,
     mime_type: str,
@@ -392,6 +403,7 @@ def transcribe_multilingual_audio(
     }
 
 
+# turn spoken menu search into a dish query
 def extract_menu_voice_search(
     audio_bytes: bytes,
     mime_type: str,
@@ -494,6 +506,7 @@ def extract_menu_voice_search(
     }
 
 
+# generate spoken text for order status
 def generate_order_status_speech(
     status: str,
     chat_context: list[str],
@@ -598,6 +611,7 @@ def generate_order_status_speech(
     return dict(generated)
 
 
+# extract and normalize one auth form field
 def extract_auth_field_from_audio(
     audio_bytes: bytes,
     mime_type: str,
@@ -860,6 +874,7 @@ def extract_auth_field_from_audio(
     }
 
 
+# convert tool values for JSON responses
 def _json_safe(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -870,6 +885,7 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+# dispatch one Gemini tool call
 def _execute_tool(
     db: Session,
     user: User,
@@ -900,6 +916,7 @@ def _execute_tool(
     return _json_safe(result)
 
 
+# send a chat turn to Gemini
 def _generate_content(
     client: genai.Client,
     model: str,
@@ -916,6 +933,7 @@ def _generate_content(
     )
 
 
+# load recent messages for Gemini context
 def _history_contents(db: Session, user: User) -> list[types.Content]:
     messages = db.scalars(
         select(ChatMessage)
@@ -932,6 +950,7 @@ def _history_contents(db: Session, user: User) -> list[types.Content]:
     ]
 
 
+# extract text and tool calls from Gemini
 def _response_parts(response: Any) -> tuple[Any | None, list[Any]]:
     candidates = getattr(response, "candidates", None) or []
     if not candidates:
@@ -940,6 +959,7 @@ def _response_parts(response: Any) -> tuple[Any | None, list[Any]]:
     return content, list(getattr(content, "parts", None) or [])
 
 
+# detect clear English Latin text
 def _is_likely_english_latin(text: str) -> bool:
     if not text.isascii():
         return False
@@ -986,6 +1006,7 @@ def _is_likely_english_latin(text: str) -> bool:
     return bool(words & strong_english_words) or len(words & common_english_words) >= 2
 
 
+# detect reply script that leaked from history
 def _reply_needs_language_rewrite(reply: str, speech_lang: str) -> bool:
     primary = speech_lang.split("-", maxsplit=1)[0].lower()
     script_primary = {"mr": "hi", "ur": "ar"}.get(primary, primary)
@@ -1009,6 +1030,7 @@ def _reply_needs_language_rewrite(reply: str, speech_lang: str) -> bool:
     return latin_count >= max(20, target_count * 2)
 
 
+# rewrite a reply in the turn language
 def _rewrite_reply_for_turn_language(
     client: genai.Client,
     model: str,
@@ -1058,6 +1080,7 @@ def _rewrite_reply_for_turn_language(
     return rewritten.strip()
 
 
+# pin the newest turn language for replies
 def _turn_system_instruction(
     base_prompt: str,
     speech_lang: str | None,
@@ -1089,6 +1112,7 @@ def _turn_system_instruction(
     return f"{base_prompt}\n\n{turn_override}"
 
 
+# run the bounded chat tool loop
 def run_genie_chat(
     db: Session,
     user: User,
@@ -1240,6 +1264,7 @@ def run_genie_chat(
     }
 
 
+# return saved chat history for a user
 def get_chat_history(db: Session, user: User) -> list[dict[str, Any]]:
     messages = db.scalars(
         select(ChatMessage)
@@ -1258,7 +1283,9 @@ def get_chat_history(db: Session, user: User) -> list[dict[str, Any]]:
     ]
 
 
+# delete saved chat history for a user
 def clear_chat_history(db: Session, user: User) -> dict[str, int]:
     result = db.execute(delete(ChatMessage).where(ChatMessage.user_id == user.id))
     db.commit()
     return {"deleted": result.rowcount or 0}
+# Gemini chat agent, multilingual speech, tools, and conversation state

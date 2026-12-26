@@ -22,6 +22,7 @@ TOOL_NAMES = {
 }
 
 
+# build MCP bearer headers for test requests
 def _headers(token: str) -> dict[str, str]:
     return {
         "Accept": "application/json, text/event-stream",
@@ -32,6 +33,7 @@ def _headers(token: str) -> dict[str, str]:
     }
 
 
+# send one JSON-RPC request to the MCP endpoint
 def _rpc(
     client: TestClient,
     token: str,
@@ -62,6 +64,7 @@ def _rpc(
     pytest.fail(f"No JSON-RPC response found for request {request_id}")
 
 
+# initialize an MCP session with a bearer token
 def _initialize(client: TestClient, token: str) -> None:
     response = _rpc(
         client,
@@ -83,6 +86,7 @@ def _initialize(client: TestClient, token: str) -> None:
     assert notification.status_code in (200, 202), notification.text
 
 
+# create an evaluation-only bearer token for MCP tests
 def _eval_token(
     client: TestClient,
     allergens: list[str] | None = None,
@@ -100,6 +104,7 @@ def _eval_token(
     return response.json()["token"]
 
 
+# call an MCP tool and decode its JSON-RPC result
 def _call_tool(
     client: TestClient,
     token: str,
@@ -132,6 +137,7 @@ def _call_tool(
     return result, values
 
 
+# find a dish containing the test user's allergen
 def _peanut_dish_id() -> str:
     with SessionLocal() as db:
         rows = db.execute(
@@ -148,6 +154,7 @@ def _peanut_dish_id() -> str:
     pytest.fail("No open peanut dish is available in the seeded database")
 
 
+# find a safe dish visible to the test profile
 def _safe_dish_id(client: TestClient, token: str) -> str:
     result, restaurants = _call_tool(
         client,
@@ -169,6 +176,7 @@ def _safe_dish_id(client: TestClient, token: str) -> str:
     pytest.fail("No safe Bengaluru vegetarian dish was returned")
 
 
+# verify MCP initialization exposes all tools
 def test_initialize_and_tools_list_exposes_all_tools(client: TestClient):
     token = _eval_token(client)
     _initialize(client, token)
@@ -180,6 +188,7 @@ def test_initialize_and_tools_list_exposes_all_tools(client: TestClient):
     assert {tool["name"] for tool in tools} == TOOL_NAMES
 
 
+# verify MCP search returns safe sanitized options
 def test_search_returns_safe_sanitized_bengaluru_vegetarian_options(
     client: TestClient,
 ):
@@ -207,6 +216,7 @@ def test_search_returns_safe_sanitized_bengaluru_vegetarian_options(
             }
 
 
+# verify MCP additions reject allergen conflicts
 def test_add_to_cart_blocks_a_peanut_dish_for_an_allergic_user(
     client: TestClient,
 ):
@@ -230,6 +240,7 @@ def test_add_to_cart_blocks_a_peanut_dish_for_an_allergic_user(
     assert "blocked" in error_text.casefold()
 
 
+# verify MCP preview and placement complete an order
 def test_order_flow_succeeds_over_mcp(client: TestClient):
     token = _eval_token(client, ["peanut"])
     _initialize(client, token)
@@ -279,6 +290,7 @@ def test_order_flow_succeeds_over_mcp(client: TestClient):
     assert cancelled_order["status"] == "CANCELLED"
 
 
+# verify MCP order tracking remains user-scoped
 def test_users_cannot_track_another_users_order_over_mcp(client: TestClient):
     user_a = _eval_token(client)
     _initialize(client, user_a)
